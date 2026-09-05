@@ -15,8 +15,8 @@ class Logger:
         )
 
         self.log_file = (
-            self.log_dir /
-            f"{self.instance_name}.log"
+            self.log_dir
+            / f"{self.instance_name}.log"
         )
 
         self.lock = threading.Lock()
@@ -62,4 +62,44 @@ class Logger:
         self._write(
             "ERROR",
             message,
+        )
+
+    def clear(self):
+        with self.lock:
+            self.log_file.write_text(
+                "",
+                encoding="utf-8",
+            )
+
+    def log_execution_completed(
+        self,
+        total_requests: int,
+    ):
+        self.info(
+            f"All {total_requests} requests "
+            f"completed successfully"
+        )
+
+        self.info(
+            f"Execution completed: "
+            f"{total_requests}/{total_requests} requests"
+        )
+
+    def log_execution_failed(
+        self,
+        executed: int,
+        total_requests: int,
+        successful: int,
+        failed: int,
+        remaining: int,
+    ):
+        self.error(
+            f"Execution stopped after "
+            f"{executed}/{total_requests} requests"
+        )
+
+        self.error(
+            f"Successful: {successful} | "
+            f"Failed: {failed} | "
+            f"Remaining: {remaining}"
         )

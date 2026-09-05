@@ -98,6 +98,51 @@ for instance in manager.list_instances():
 
 print("\nStatistics:")
 
+print("\nExecution Summary:")
+
+for instance in manager.list_instances():
+
+    state = instance.get_execution_state()
+
+    print(
+        f"\n{instance.config.name}"
+    )
+
+    print(
+        f"Requested: "
+        f"{state['requested']}"
+    )
+
+    print(
+        f"Executed: "
+        f"{state['executed']}"
+    )
+
+    print(
+        f"Successful: "
+        f"{state['successful']}"
+    )
+
+    print(
+        f"Failed: "
+        f"{state['failed']}"
+    )
+
+    print(
+        f"Remaining: "
+        f"{state['remaining']}"
+    )
+
+    print(
+        f"Stopped at: "
+        f"{state['stopped_at']}"
+    )
+
+    print(
+        f"Status: "
+        f"{state['status']}"
+    )
+
 for instance in manager.list_instances():
 
     stats = instance.get_statistics()

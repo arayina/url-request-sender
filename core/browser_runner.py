@@ -14,10 +14,14 @@ from core.logger import Logger
 from core.models import ProxyConfig
 from core.statistics import RunStatistics
 
+
 class BrowserRunner:
 
     def __init__(self, instance_name: str):
+        self.instance_name = instance_name
         self.logger = Logger(instance_name)
+
+        self.results = []
 
     def find_local_chromium_executable(self) -> str | None:
         search_locations = []
@@ -188,6 +192,12 @@ class BrowserRunner:
             self.install_browser()
 
         results = []
+        self.results = results
+
+        attempted_requests = 0
+        successful_requests = 0
+        failed_request = None
+        stopped = False
 
         with sync_playwright() as playwright:
 
@@ -198,30 +208,47 @@ class BrowserRunner:
 
             try:
 
+                # ---------------------------------
+                # Requests
+                # ---------------------------------
+
                 for iteration in range(
                     1,
                     total_requests + 1,
                 ):
 
+                    # ---------------------------------
+                    # Check stop before request
+                    # ---------------------------------
+
                     if (
                         stop_event
                         and stop_event.is_set()
                     ):
+                        stopped = True
+
+                        self.logger.warning(
+                            f"Execution stopped before "
+                            f"request {iteration}/"
+                            f"{total_requests}"
+                        )
+
                         break
 
                     self.logger.info(
-                        (
-                            f"Request "
-                            f"{iteration}/{total_requests} "
-                            f"started → {url}"
-                        ),
+                        f"Request "
+                        f"{iteration}/{total_requests} "
+                        f"started → {url}"
                     )
 
                     context = browser.new_context()
                     page = context.new_page()
 
-                    # زمان شروع Request
-                    request_started_at = time.perf_counter()
+                    request_started_at = (
+                        time.perf_counter()
+                    )
+
+                    request_failed = False
 
                     try:
 
@@ -231,7 +258,6 @@ class BrowserRunner:
                             wait_until="load",
                         )
 
-                        # مدت زمان خود Request
                         duration = (
                             time.perf_counter()
                             - request_started_at
@@ -272,9 +298,17 @@ class BrowserRunner:
                             }
 
                         results.append(result)
+                        attempted_requests += 1
 
-                        self.logger.info(
-                            (
+                        # ---------------------------------
+                        # Request result
+                        # ---------------------------------
+
+                        if result.get("success"):
+
+                            successful_requests += 1
+
+                            self.logger.info(
                                 f"Request "
                                 f"{iteration}/{total_requests} "
                                 f"completed → "
@@ -282,88 +316,22 @@ class BrowserRunner:
                                 f"{result.get('status')} "
                                 f"| duration="
                                 f"{result['duration']}s"
-                            ),
-                        )
-
-                        # ---------------------------------
-                        # 1. Page Wait
-                        # ---------------------------------
-
-                        page_wait_seconds = (
-                            random.uniform(
-                                page_wait_min,
-                                page_wait_max,
-                            )
-                            if random_page_wait
-                            else page_wait_min
-                        )
-
-                        if page_wait_seconds > 0:
-
-                            self.logger.info(
-                                (
-                                    f"Page wait → "
-                                    f"{page_wait_seconds:.3f}s"
-                                ),
                             )
 
-                            if stop_event:
+                        else:
 
-                                stopped = (
-                                    stop_event.wait(
-                                        page_wait_seconds
-                                    )
-                                )
+                            request_failed = True
+                            failed_request = iteration
 
-                                if stopped:
-                                    break
-
-                            else:
-
-                                time.sleep(
-                                    page_wait_seconds
-                                )
-
-                        # ---------------------------------
-                        # 2. Request Wait
-                        # ---------------------------------
-
-                        if iteration < total_requests:
-
-                            request_wait_seconds = (
-                                random.uniform(
-                                    request_wait_min,
-                                    request_wait_max,
-                                )
-                                if random_request_wait
-                                else request_wait_min
+                            self.logger.error(
+                                f"Request "
+                                f"{iteration}/{total_requests} "
+                                f"failed → "
+                                f"status="
+                                f"{result.get('status')} "
+                                f"| duration="
+                                f"{result['duration']}s"
                             )
-
-                            if request_wait_seconds > 0:
-
-                                self.logger.info(
-                                    (
-                                        f"Request wait → "
-                                        f"{request_wait_seconds:.3f}s"
-                                    ),
-                                )
-
-                                if stop_event:
-
-                                    stopped = (
-                                        stop_event.wait(
-                                            request_wait_seconds
-                                        )
-                                    )
-
-                                    if stopped:
-                                        break
-
-                                else:
-
-                                    time.sleep(
-                                        request_wait_seconds
-                                    )
 
                     except PlaywrightError as error:
 
@@ -372,24 +340,28 @@ class BrowserRunner:
                             - request_started_at
                         )
 
-                        self.logger.error(
-                            (
-                                f"Request "
-                                f"{iteration}/{total_requests} "
-                                f"failed → {error} "
-                                f"| duration="
-                                f"{duration:.3f}s"
-                            ),
-                        )
+                        request_failed = True
+                        failed_request = iteration
 
-                        results.append({
+                        result = {
                             "success": False,
                             "error": str(error),
                             "duration": round(
                                 duration,
                                 3,
                             ),
-                        })
+                        }
+
+                        results.append(result)
+                        attempted_requests += 1
+
+                        self.logger.error(
+                            f"Request "
+                            f"{iteration}/{total_requests} "
+                            f"failed → {error} "
+                            f"| duration="
+                            f"{duration:.3f}s"
+                        )
 
                     except Exception as error:
 
@@ -398,33 +370,208 @@ class BrowserRunner:
                             - request_started_at
                         )
 
-                        self.logger.error(
-                            (
-                                f"Request "
-                                f"{iteration}/{total_requests} "
-                                f"failed → {error} "
-                                f"| duration="
-                                f"{duration:.3f}s"
-                            ),
-                        )
+                        request_failed = True
+                        failed_request = iteration
 
-                        results.append({
+                        result = {
                             "success": False,
                             "error": str(error),
                             "duration": round(
                                 duration,
                                 3,
                             ),
-                        })
+                        }
+
+                        results.append(result)
+                        attempted_requests += 1
+
+                        self.logger.error(
+                            f"Request "
+                            f"{iteration}/{total_requests} "
+                            f"failed → {error} "
+                            f"| duration="
+                            f"{duration:.3f}s"
+                        )
 
                     finally:
+
                         context.close()
 
+                    # ---------------------------------
+                    # Request failed
+                    # ---------------------------------
+
+                    if request_failed:
+
+                        self.logger.error(
+                            f"Instance failed at request "
+                            f"{failed_request}/"
+                            f"{total_requests}"
+                        )
+
+                        remaining_requests = (
+                            total_requests
+                            - attempted_requests
+                        )
+
+                        self.logger.error(
+                            f"Execution stopped after "
+                            f"{attempted_requests}/"
+                            f"{total_requests} requests "
+                            f"| successful="
+                            f"{successful_requests} "
+                            f"| failed=1 "
+                            f"| remaining="
+                            f"{remaining_requests}"
+                        )
+
+                        break
+
+                    # ---------------------------------
+                    # All requests completed
+                    # ---------------------------------
+
+                    if iteration == total_requests:
+
+                        self.logger.info(
+                            f"All {total_requests} "
+                            f"requests completed successfully"
+                        )
+
+                        break
+
+                    # ---------------------------------
+                    # Page wait
+                    # ---------------------------------
+
+                    page_wait_seconds = (
+                        random.uniform(
+                            page_wait_min,
+                            page_wait_max,
+                        )
+                        if random_page_wait
+                        else page_wait_min
+                    )
+
+                    if page_wait_seconds > 0:
+
+                        self.logger.info(
+                            f"Page wait → "
+                            f"{page_wait_seconds:.3f}s"
+                        )
+
+                        if stop_event:
+
+                            stopped = stop_event.wait(
+                                page_wait_seconds
+                            )
+
+                            if stopped:
+
+                                self.logger.warning(
+                                    f"Execution stopped "
+                                    f"after request "
+                                    f"{iteration}/"
+                                    f"{total_requests}"
+                                )
+
+                                break
+
+                        else:
+
+                            time.sleep(
+                                page_wait_seconds
+                            )
+
+                    # ---------------------------------
+                    # Request wait
+                    # ---------------------------------
+
+                    if (
+                        iteration < total_requests
+                    ):
+
+                        request_wait_seconds = (
+                            random.uniform(
+                                request_wait_min,
+                                request_wait_max,
+                            )
+                            if random_request_wait
+                            else request_wait_min
+                        )
+
+                        if request_wait_seconds > 0:
+
+                            self.logger.info(
+                                f"Request wait → "
+                                f"{request_wait_seconds:.3f}s"
+                            )
+
+                            if stop_event:
+
+                                stopped = stop_event.wait(
+                                    request_wait_seconds
+                                )
+
+                                if stopped:
+
+                                    self.logger.warning(
+                                        f"Execution stopped "
+                                        f"after request "
+                                        f"{iteration}/"
+                                        f"{total_requests}"
+                                    )
+
+                                    break
+
+                            else:
+
+                                time.sleep(
+                                    request_wait_seconds
+                                )
+
+                # ---------------------------------
+                # Final execution status
+                # ---------------------------------
+
+                if stopped:
+
+                    remaining_requests = (
+                        total_requests
+                        - attempted_requests
+                    )
+
+                    self.logger.warning(
+                        f"Execution stopped at "
+                        f"{attempted_requests}/"
+                        f"{total_requests} requests "
+                        f"| remaining="
+                        f"{remaining_requests}"
+                    )
+
+                elif failed_request is not None:
+
+                    # Failure was already logged
+                    # immediately after the failed request.
+                    pass
+
+                elif (
+                    attempted_requests
+                    == total_requests
+                ):
+
+                    self.logger.info(
+                        f"Execution completed: "
+                        f"{attempted_requests}/"
+                        f"{total_requests} requests"
+                    )
+
             finally:
+
                 browser.close()
 
         return results
-    
+
     def get_statistics(self):
         return RunStatistics.calculate(
             self.results
