@@ -2,10 +2,13 @@ import os
 import random
 import subprocess
 import sys
+import threading
 import time
 
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
+
 from core.models import ProxyConfig
+
 
 class BrowserRunner:
 
@@ -101,14 +104,22 @@ class BrowserRunner:
 
         if proxy is not None:
             launch_options["proxy"] = {
-                "server": f"{proxy.type}://{proxy.host}:{proxy.port}"
+                "server": (
+                    f"{proxy.type}://"
+                    f"{proxy.host}:"
+                    f"{proxy.port}"
+                )
             }
 
             if proxy.username:
-                launch_options["proxy"]["username"] = proxy.username
+                launch_options["proxy"]["username"] = (
+                    proxy.username
+                )
 
             if proxy.password:
-                launch_options["proxy"]["password"] = proxy.password
+                launch_options["proxy"]["password"] = (
+                    proxy.password
+                )
 
         if exec_path:
             return playwright.chromium.launch(
@@ -121,6 +132,7 @@ class BrowserRunner:
                 channel="chromium",
                 **launch_options
             )
+
         except Exception:
             return playwright.chromium.launch(
                 **launch_options
@@ -134,6 +146,7 @@ class BrowserRunner:
         max_sec: float,
         random_wait: bool,
         proxy: ProxyConfig | None = None,
+        stop_event: threading.Event | None = None,
     ):
         if not self.find_local_chromium_executable():
             self.install_browser()
@@ -154,6 +167,14 @@ class BrowserRunner:
                     total_requests + 1
                 ):
 
+                    # Check whether the instance
+                    # has been asked to stop.
+                    if (
+                        stop_event
+                        and stop_event.is_set()
+                    ):
+                        break
+
                     context = browser.new_context()
                     page = context.new_page()
 
@@ -166,6 +187,7 @@ class BrowserRunner:
                         )
 
                         if response is None:
+
                             result = {
                                 "success": False,
                                 "status": None,
@@ -181,7 +203,8 @@ class BrowserRunner:
                                 "success": status_code < 400,
                                 "status": status_code,
                                 "status_text": (
-                                    response.status_text or "OK"
+                                    response.status_text
+                                    or "OK"
                                 ),
                                 "url": page.url,
                                 "title": page.title(),
@@ -190,13 +213,30 @@ class BrowserRunner:
                         results.append(result)
 
                         wait_seconds = (
-                            random.uniform(min_sec, max_sec)
+                            random.uniform(
+                                min_sec,
+                                max_sec
+                            )
                             if random_wait
                             else min_sec
                         )
 
                         if wait_seconds > 0:
-                            time.sleep(wait_seconds)
+
+                            if stop_event:
+
+                                stopped = stop_event.wait(
+                                    wait_seconds
+                                )
+
+                                if stopped:
+                                    break
+
+                            else:
+
+                                time.sleep(
+                                    wait_seconds
+                                )
 
                     except PlaywrightError as error:
 

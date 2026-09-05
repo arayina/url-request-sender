@@ -1,104 +1,115 @@
-from concurrent.futures import ThreadPoolExecutor, Future
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from core.instance import BrowserInstance
-from core.models import InstanceConfig, ProxyConfig
+
 
 class InstanceManager:
 
-    def __init__(self, max_workers: int = 4):
-        self.instances = {}
+    def __init__(self, max_workers: int = 3):
+        self.instances: dict[str, BrowserInstance] = {}
+
         self.executor = ThreadPoolExecutor(
             max_workers=max_workers
         )
 
-    def create_instance(self, config: InstanceConfig):
-        if config.name in self.instances:
+        self.futures: dict[str, Future] = {}
+
+    def add_instance(self, instance: BrowserInstance):
+        name = instance.config.name
+
+        if name in self.instances:
             raise ValueError(
-                f"Instance '{config.name}' already exists."
+                f"Instance '{name}' already exists."
             )
 
-        instance = BrowserInstance(config)
+        self.instances[name] = instance
 
-        self.instances[config.name] = instance
+    def get_instance(self, name: str) -> BrowserInstance:
+        instance = self.instances.get(name)
+
+        if instance is None:
+            raise KeyError(
+                f"Instance '{name}' not found."
+            )
 
         return instance
 
-    def create_instances(
-        self,
-        urls: list[str],
-        total_requests: int,
-        min_wait: float,
-        max_wait: float,
-        random_wait: bool = False,
-        proxies: list[ProxyConfig | None] | None = None,
-    ):
-        created_instances = []
-
-        if proxies is not None and len(proxies) != len(urls):
-            raise ValueError(
-                "Number of proxies must match number of URLs."
-            )
-
-        for index, url in enumerate(urls, start=1):
-
-            proxy = None
-
-            if proxies is not None:
-                proxy = proxies[index - 1]
-
-            config = InstanceConfig(
-                name=f"instance-{index}",
-                url=url,
-                total_requests=total_requests,
-                min_wait=min_wait,
-                max_wait=max_wait,
-                random_wait=random_wait,
-                proxy=proxy,
-            )
-
-            instance = self.create_instance(config)
-
-            created_instances.append(instance)
-
-        return created_instances
-
-    def get_instance(self, name: str):
-        return self.instances.get(name)
-
-    def remove_instance(self, name: str):
-        if name not in self.instances:
-            raise ValueError(
-                f"Instance '{name}' does not exist."
-            )
-
-        del self.instances[name]
-
-    def list_instances(self):
-        return list(self.instances.values())
-
-    def start_instance(self, name: str) -> Future:
+    def start(self, name: str):
         instance = self.get_instance(name)
 
-        if instance is None:
-            raise ValueError(
-                f"Instance '{name}' does not exist."
+        if instance.status == "running":
+            raise RuntimeError(
+                f"Instance '{name}' is already running."
             )
 
-        return self.executor.submit(
+        future = self.executor.submit(
             instance.start
         )
+
+        self.futures[name] = future
+
+        return future
+
+    def stop(self, name: str):
+        instance = self.get_instance(name)
+
+        if instance.status != "running":
+            return
+
+        instance.stop()
+
+        future = self.futures.get(name)
+
+        if future is not None:
+            future.result()
+
+    def restart(self, name: str):
+        instance = self.get_instance(name)
+
+        if instance.status == "running":
+            instance.stop()
+
+            future = self.futures.get(name)
+
+            if future is not None:
+                future.result()
+
+        future = self.executor.submit(
+            instance.restart
+        )
+
+        self.futures[name] = future
+
+        return future
 
     def start_all(self):
         futures = {}
 
-        for instance in self.instances.values():
-            futures[instance.config.name] = self.executor.submit(
-                instance.start
-            )
+        for name in self.instances:
+            futures[name] = self.start(name)
 
         return futures
 
+    def stop_all(self):
+        for name in self.instances:
+            self.stop(name)
+
+    def list_instances(self):
+        return list(self.instances.values())
+
+    def get_status(self, name: str):
+        instance = self.get_instance(name)
+
+        return instance.status
+
+    def get_results(self, name: str):
+        instance = self.get_instance(name)
+
+        return instance.get_results()
+
     def shutdown(self):
+        self.stop_all()
+
         self.executor.shutdown(
             wait=True
         )
