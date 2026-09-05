@@ -1,6 +1,7 @@
 from core.instance import BrowserInstance
 from core.models import (
     InstanceConfig,
+    RunConfig,
     TargetConfig,
 )
 
@@ -10,22 +11,18 @@ class InstanceFactory:
     @staticmethod
     def create(
         name: str,
-        url: str,
-        total_requests: int,
-        min_wait: float,
-        max_wait: float,
-        random_wait: bool = False,
-        proxy=None,
+        target: TargetConfig,
+        run_config: RunConfig,
     ) -> BrowserInstance:
 
         config = InstanceConfig(
             name=name,
-            url=url,
-            total_requests=total_requests,
-            min_wait=min_wait,
-            max_wait=max_wait,
-            random_wait=random_wait,
-            proxy=proxy,
+            url=target.url,
+            total_requests=run_config.total_requests,
+            min_wait=run_config.min_wait,
+            max_wait=run_config.max_wait,
+            random_wait=run_config.random_wait,
+            proxy=target.proxy,
         )
 
         return BrowserInstance(config)
@@ -33,10 +30,7 @@ class InstanceFactory:
     @staticmethod
     def create_many(
         targets: list[TargetConfig],
-        total_requests: int,
-        min_wait: float,
-        max_wait: float,
-        random_wait: bool = False,
+        run_config: RunConfig,
     ) -> list[BrowserInstance]:
 
         instances = []
@@ -48,12 +42,8 @@ class InstanceFactory:
 
             instance = InstanceFactory.create(
                 name=f"instance-{index}",
-                url=target.url,
-                total_requests=total_requests,
-                min_wait=min_wait,
-                max_wait=max_wait,
-                random_wait=random_wait,
-                proxy=target.proxy,
+                target=target,
+                run_config=run_config,
             )
 
             instances.append(instance)

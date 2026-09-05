@@ -58,9 +58,6 @@ class BrowserInstance:
 
         self.stop_event.set()
 
-    def get_results(self):
-        return self.results
-    
     def restart(self):
         if self.status == "running":
             raise RuntimeError(
@@ -71,3 +68,6 @@ class BrowserInstance:
         self.stop_event.clear()
 
         self.start()
+
+    def get_results(self):
+        return self.results
