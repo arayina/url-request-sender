@@ -1,11 +1,34 @@
 from core.factory import InstanceFactory
 from core.manager import InstanceManager
+from core.models import (
+    ProxyConfig,
+    TargetConfig,
+)
 
 
-urls = [
-    "https://google.com",
-    "https://youtube.com",
-    "https://wikipedia.org",
+targets = [
+    TargetConfig(
+        url="https://google.com",
+        proxy=ProxyConfig(
+            type="socks5",
+            host="127.0.0.1",
+            port=10808,
+        ),
+    ),
+
+    TargetConfig(
+        url="https://youtube.com",
+        proxy=None,
+    ),
+
+    TargetConfig(
+        url="https://wikipedia.org",
+        proxy=ProxyConfig(
+            type="socks5",
+            host="127.0.0.1",
+            port=10809,
+        ),
+    ),
 ]
 
 
@@ -15,7 +38,7 @@ manager = InstanceManager(
 
 
 instances = InstanceFactory.create_many(
-    urls=urls,
+    targets=targets,
     total_requests=2,
     min_wait=2,
     max_wait=5,
@@ -30,12 +53,13 @@ for instance in instances:
 print("Created instances:\n")
 
 for instance in manager.list_instances():
+
     print(
         f"{instance.config.name}"
         f" → "
         f"{instance.config.url}"
         f" → "
-        f"{instance.status}"
+        f"{instance.config.proxy}"
     )
 
 
