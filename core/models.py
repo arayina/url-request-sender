@@ -27,31 +27,23 @@ class ProxyConfig:
 
 
 @dataclass
-class InstanceConfig:
-    name: str
-    url: str
-    total_requests: int
-    min_wait: float
-    max_wait: float
-    random_wait: bool = False
-    proxy: ProxyConfig | None = None
-@dataclass
 class TargetConfig:
     url: str
     proxy: ProxyConfig | None = None
 
-    def __post_init__(self):
-        if not self.url:
-            raise ValueError(
-                "Target URL cannot be empty."
-            )
-            
+
 @dataclass
 class RunConfig:
     total_requests: int
-    min_wait: float
-    max_wait: float
-    random_wait: bool = False
+
+    page_wait_min: float
+    page_wait_max: float
+
+    request_wait_min: float
+    request_wait_max: float
+
+    random_page_wait: bool = True
+    random_request_wait: bool = True
 
     def __post_init__(self):
         if self.total_requests < 1:
@@ -59,12 +51,41 @@ class RunConfig:
                 "total_requests must be at least 1."
             )
 
-        if self.min_wait < 0:
+        if self.page_wait_min < 0:
             raise ValueError(
-                "min_wait cannot be negative."
+                "page_wait_min cannot be negative."
             )
 
-        if self.max_wait < self.min_wait:
+        if self.page_wait_max < self.page_wait_min:
             raise ValueError(
-                "max_wait cannot be less than min_wait."
+                "page_wait_max cannot be less than page_wait_min."
             )
+
+        if self.request_wait_min < 0:
+            raise ValueError(
+                "request_wait_min cannot be negative."
+            )
+
+        if self.request_wait_max < self.request_wait_min:
+            raise ValueError(
+                "request_wait_max cannot be less than request_wait_min."
+            )
+
+
+@dataclass
+class InstanceConfig:
+    name: str
+    url: str
+
+    total_requests: int
+
+    page_wait_min: float
+    page_wait_max: float
+
+    request_wait_min: float
+    request_wait_max: float
+
+    random_page_wait: bool = True
+    random_request_wait: bool = True
+
+    proxy: ProxyConfig | None = None

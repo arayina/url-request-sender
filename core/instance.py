@@ -27,11 +27,19 @@ class BrowserInstance:
 
         try:
             self.results = self.runner.run(
+                instance_name=self.config.name,
                 url=self.config.url,
                 total_requests=self.config.total_requests,
-                min_sec=self.config.min_wait,
-                max_sec=self.config.max_wait,
-                random_wait=self.config.random_wait,
+
+                page_wait_min=self.config.page_wait_min,
+                page_wait_max=self.config.page_wait_max,
+
+                request_wait_min=self.config.request_wait_min,
+                request_wait_max=self.config.request_wait_max,
+
+                random_page_wait=self.config.random_page_wait,
+                random_request_wait=self.config.random_request_wait,
+
                 proxy=self.config.proxy,
                 stop_event=self.stop_event,
             )

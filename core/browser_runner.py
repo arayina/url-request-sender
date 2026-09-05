@@ -5,22 +5,32 @@ import sys
 import threading
 import time
 
-from playwright.sync_api import sync_playwright, Error as PlaywrightError
+from playwright.sync_api import (
+    sync_playwright,
+    Error as PlaywrightError,
+)
 
+from core.logger import Logger
 from core.models import ProxyConfig
 
 
 class BrowserRunner:
 
+    def __init__(self):
+        self.logger = Logger()
+
     def find_local_chromium_executable(self) -> str | None:
         search_locations = []
 
-        local_app_data = os.environ.get("LOCALAPPDATA", "")
+        local_app_data = os.environ.get(
+            "LOCALAPPDATA",
+            "",
+        )
 
         if local_app_data:
             ms_pw_dir = os.path.join(
                 local_app_data,
-                "ms-playwright"
+                "ms-playwright",
             )
 
             if os.path.exists(ms_pw_dir):
@@ -30,32 +40,42 @@ class BrowserRunner:
                         ms_pw_dir,
                         folder,
                         "chrome-headless-shell-win64",
-                        "chrome-headless-shell.exe"
+                        "chrome-headless-shell.exe",
                     )
 
                     if os.path.exists(headless_path):
-                        search_locations.append(headless_path)
+                        search_locations.append(
+                            headless_path
+                        )
 
                     chrome_path = os.path.join(
                         ms_pw_dir,
                         folder,
                         "chrome-win64",
-                        "chrome.exe"
+                        "chrome.exe",
                     )
 
                     if os.path.exists(chrome_path):
-                        search_locations.append(chrome_path)
+                        search_locations.append(
+                            chrome_path
+                        )
 
         project_chrome = os.path.join(
             os.getcwd(),
             "chrome-win64",
-            "chrome.exe"
+            "chrome.exe",
         )
 
         if os.path.exists(project_chrome):
-            search_locations.append(project_chrome)
+            search_locations.append(
+                project_chrome
+            )
 
-        return search_locations[0] if search_locations else None
+        return (
+            search_locations[0]
+            if search_locations
+            else None
+        )
 
     def install_browser(self):
         cmd = [
@@ -63,7 +83,7 @@ class BrowserRunner:
             "-m",
             "playwright",
             "install",
-            "chromium"
+            "chromium",
         ]
 
         process = subprocess.Popen(
@@ -71,15 +91,20 @@ class BrowserRunner:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            bufsize=1
+            bufsize=1,
         )
 
         if process.stdout:
-            for line in iter(process.stdout.readline, ""):
+            for line in iter(
+                process.stdout.readline,
+                "",
+            ):
                 stripped = line.strip()
 
                 if stripped:
-                    print(f"[Installer] {stripped}")
+                    print(
+                        f"[Installer] {stripped}"
+                    )
 
             process.stdout.close()
 
@@ -87,7 +112,7 @@ class BrowserRunner:
 
         if process.returncode != 0:
             raise RuntimeError(
-                f"Chromium installation failed: "
+                "Chromium installation failed: "
                 f"{process.returncode}"
             )
 
@@ -96,13 +121,16 @@ class BrowserRunner:
         playwright,
         proxy: ProxyConfig | None = None,
     ):
-        exec_path = self.find_local_chromium_executable()
+        exec_path = (
+            self.find_local_chromium_executable()
+        )
 
         launch_options = {
             "headless": True,
         }
 
         if proxy is not None:
+
             launch_options["proxy"] = {
                 "server": (
                     f"{proxy.type}://"
@@ -124,27 +152,35 @@ class BrowserRunner:
         if exec_path:
             return playwright.chromium.launch(
                 executable_path=exec_path,
-                **launch_options
+                **launch_options,
             )
 
         try:
             return playwright.chromium.launch(
                 channel="chromium",
-                **launch_options
+                **launch_options,
             )
 
         except Exception:
             return playwright.chromium.launch(
-                **launch_options
+                **launch_options,
             )
 
     def run(
         self,
+        instance_name: str,
         url: str,
         total_requests: int,
-        min_sec: float,
-        max_sec: float,
-        random_wait: bool,
+
+        page_wait_min: float,
+        page_wait_max: float,
+
+        request_wait_min: float,
+        request_wait_max: float,
+
+        random_page_wait: bool,
+        random_request_wait: bool,
+
         proxy: ProxyConfig | None = None,
         stop_event: threading.Event | None = None,
     ):
@@ -164,26 +200,42 @@ class BrowserRunner:
 
                 for iteration in range(
                     1,
-                    total_requests + 1
+                    total_requests + 1,
                 ):
 
-                    # Check whether the instance
-                    # has been asked to stop.
                     if (
                         stop_event
                         and stop_event.is_set()
                     ):
                         break
 
+                    self.logger.info(
+                        instance_name,
+                        (
+                            f"Request "
+                            f"{iteration}/{total_requests} "
+                            f"started → {url}"
+                        ),
+                    )
+
                     context = browser.new_context()
                     page = context.new_page()
+
+                    # زمان شروع Request
+                    request_started_at = time.perf_counter()
 
                     try:
 
                         response = page.goto(
                             url,
                             timeout=30000,
-                            wait_until="load"
+                            wait_until="load",
+                        )
+
+                        # مدت زمان خود Request
+                        duration = (
+                            time.perf_counter()
+                            - request_started_at
                         )
 
                         if response is None:
@@ -193,6 +245,10 @@ class BrowserRunner:
                                 "status": None,
                                 "url": page.url,
                                 "title": page.title(),
+                                "duration": round(
+                                    duration,
+                                    3,
+                                ),
                             }
 
                         else:
@@ -200,7 +256,9 @@ class BrowserRunner:
                             status_code = response.status
 
                             result = {
-                                "success": status_code < 400,
+                                "success": (
+                                    status_code < 400
+                                ),
                                 "status": status_code,
                                 "status_text": (
                                     response.status_text
@@ -208,25 +266,56 @@ class BrowserRunner:
                                 ),
                                 "url": page.url,
                                 "title": page.title(),
+                                "duration": round(
+                                    duration,
+                                    3,
+                                ),
                             }
 
                         results.append(result)
 
-                        wait_seconds = (
-                            random.uniform(
-                                min_sec,
-                                max_sec
-                            )
-                            if random_wait
-                            else min_sec
+                        self.logger.info(
+                            instance_name,
+                            (
+                                f"Request "
+                                f"{iteration}/{total_requests} "
+                                f"completed → "
+                                f"status="
+                                f"{result.get('status')} "
+                                f"| duration="
+                                f"{result['duration']}s"
+                            ),
                         )
 
-                        if wait_seconds > 0:
+                        # ---------------------------------
+                        # 1. Page Wait
+                        # ---------------------------------
+
+                        page_wait_seconds = (
+                            random.uniform(
+                                page_wait_min,
+                                page_wait_max,
+                            )
+                            if random_page_wait
+                            else page_wait_min
+                        )
+
+                        if page_wait_seconds > 0:
+
+                            self.logger.info(
+                                instance_name,
+                                (
+                                    f"Page wait → "
+                                    f"{page_wait_seconds:.3f}s"
+                                ),
+                            )
 
                             if stop_event:
 
-                                stopped = stop_event.wait(
-                                    wait_seconds
+                                stopped = (
+                                    stop_event.wait(
+                                        page_wait_seconds
+                                    )
                                 )
 
                                 if stopped:
@@ -235,21 +324,103 @@ class BrowserRunner:
                             else:
 
                                 time.sleep(
-                                    wait_seconds
+                                    page_wait_seconds
                                 )
 
+                        # ---------------------------------
+                        # 2. Request Wait
+                        # ---------------------------------
+
+                        if iteration < total_requests:
+
+                            request_wait_seconds = (
+                                random.uniform(
+                                    request_wait_min,
+                                    request_wait_max,
+                                )
+                                if random_request_wait
+                                else request_wait_min
+                            )
+
+                            if request_wait_seconds > 0:
+
+                                self.logger.info(
+                                    instance_name,
+                                    (
+                                        f"Request wait → "
+                                        f"{request_wait_seconds:.3f}s"
+                                    ),
+                                )
+
+                                if stop_event:
+
+                                    stopped = (
+                                        stop_event.wait(
+                                            request_wait_seconds
+                                        )
+                                    )
+
+                                    if stopped:
+                                        break
+
+                                else:
+
+                                    time.sleep(
+                                        request_wait_seconds
+                                    )
+
                     except PlaywrightError as error:
+
+                        duration = (
+                            time.perf_counter()
+                            - request_started_at
+                        )
+
+                        self.logger.error(
+                            instance_name,
+                            (
+                                f"Request "
+                                f"{iteration}/{total_requests} "
+                                f"failed → {error} "
+                                f"| duration="
+                                f"{duration:.3f}s"
+                            ),
+                        )
 
                         results.append({
                             "success": False,
                             "error": str(error),
+                            "duration": round(
+                                duration,
+                                3,
+                            ),
                         })
 
                     except Exception as error:
 
+                        duration = (
+                            time.perf_counter()
+                            - request_started_at
+                        )
+
+                        self.logger.error(
+                            instance_name,
+                            (
+                                f"Request "
+                                f"{iteration}/{total_requests} "
+                                f"failed → {error} "
+                                f"| duration="
+                                f"{duration:.3f}s"
+                            ),
+                        )
+
                         results.append({
                             "success": False,
                             "error": str(error),
+                            "duration": round(
+                                duration,
+                                3,
+                            ),
                         })
 
                     finally:

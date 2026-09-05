@@ -33,10 +33,16 @@ targets = [
 
 
 run_config = RunConfig(
-    total_requests=2,
-    min_wait=2,
-    max_wait=5,
-    random_wait=True,
+    total_requests=3,
+
+    page_wait_min=2,
+    page_wait_max=5,
+
+    request_wait_min=5,
+    request_wait_max=10,
+
+    random_page_wait=True,
+    random_request_wait=True,
 )
 
 
@@ -62,30 +68,33 @@ for instance in manager.list_instances():
         f" → "
         f"{instance.config.proxy}"
     )
-    
-print("\nBefore removal:")
+
+print("\nStarting all instances...\n")
+
+futures = manager.start_all()
+
+for name, future in futures.items():
+    future.result()
+
+
+print("\nFinal status:\n")
 
 for instance in manager.list_instances():
     print(
         f"{instance.config.name}"
         f" → "
-        f"{instance.config.url}"
+        f"{instance.status}"
     )
 
 
-print("\nRemoving instance-2...")
-
-manager.remove_instance("instance-2")
-
-
-print("\nAfter removal:")
+print("\nResults:\n")
 
 for instance in manager.list_instances():
-    print(
-        f"{instance.config.name}"
-        f" → "
-        f"{instance.config.url}"
-    )
+
+    print(f"\n{instance.config.name}")
+
+    for result in instance.get_results():
+        print(result)
 
 
 manager.shutdown()

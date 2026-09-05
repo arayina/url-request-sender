@@ -1,8 +1,8 @@
 from core.instance import BrowserInstance
 from core.models import (
     InstanceConfig,
-    RunConfig,
     TargetConfig,
+    RunConfig,
 )
 
 
@@ -18,10 +18,18 @@ class InstanceFactory:
         config = InstanceConfig(
             name=name,
             url=target.url,
+
             total_requests=run_config.total_requests,
-            min_wait=run_config.min_wait,
-            max_wait=run_config.max_wait,
-            random_wait=run_config.random_wait,
+
+            page_wait_min=run_config.page_wait_min,
+            page_wait_max=run_config.page_wait_max,
+
+            request_wait_min=run_config.request_wait_min,
+            request_wait_max=run_config.request_wait_max,
+
+            random_page_wait=run_config.random_page_wait,
+            random_request_wait=run_config.random_request_wait,
+
             proxy=target.proxy,
         )
 
@@ -39,7 +47,6 @@ class InstanceFactory:
             targets,
             start=1,
         ):
-
             instance = InstanceFactory.create(
                 name=f"instance-{index}",
                 target=target,
