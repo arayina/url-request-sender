@@ -1,4 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
 .venv/
+venv/
+env/
 
+# IDE
 .vscode/
+.idea/
 
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Playwright / browser
+playwright-report/
+test-results/
+
+# Local runtime data
+data/
+tmp/
+temp/
+
+# OS
+.DS_Store
+Thumbs.db
