@@ -1,0 +1,128 @@
+# Headless Browser Request Runner
+
+A modern, desktop-based GUI tool built with **Python**, **CustomTkinter**, and **Playwright**. It automates sending headless browser requests to target URLs with configurable dwell times, iteration loops, and real-time execution logging.
+
+---
+
+## Features
+
+- **Modern GUI with Theme Switching:** Clean CustomTkinter interface with native Light and Dark mode support.
+- **Configurable Dwell Times:** Keep target pages open headlessly for a specified duration in seconds or minutes.
+- **Batch / Loop Requests ($N$ Requests):** Run consecutive automated visits with isolated browser contexts to prevent memory leaks and state carryover.
+- **Safe Cancellation:** Dedicated **Stop** button with interruptible sleep cycles for instant aborts during long runs.
+- **Live UI Logging:** Thread-safe, timestamped logs showing HTTP status codes, resolved redirect URLs, page titles, and Playwright execution errors.
+- **Smart Binary Discovery & Auto-Installer:** Automatically finds local Chromium builds (`chrome-headless-shell` or full `chrome.exe`) and provides a one-click in-app browser downloader.
+
+---
+
+## Prerequisites
+
+- **Python 3.8+**
+- Windows, macOS, or Linux
+
+---
+
+## Installation
+
+### 1. Clone or Download the Repository
+
+```bash
+git clone https://github.com/your-username/headless-request-runner.git
+cd headless-request-runner
+
+```
+
+### 2. Set Up a Virtual Environment (Recommended)
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+```
+
+**macOS / Linux:**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+
+```
+
+### 3. Install Python Dependencies
+
+```bash
+pip install -r requirements.txt
+
+```
+
+> **Note:** Your `requirements.txt` should contain:
+>
+> ```text
+> customtkinter>=5.2.0
+> playwright>=1.40.0
+>
+> ```
+
+### 4. Install Playwright Chromium Binaries
+
+You can install the browser binaries via the command line or via the app GUI:
+
+```bash
+playwright install chromium
+
+```
+
+_(Alternatively, run the app directly and click **"Reinstall Browser"** in the UI to fetch binaries automatically)._
+
+---
+
+## Usage
+
+Run the main application script:
+
+```bash
+python main.py
+
+```
+
+### Configuration Options
+
+| Option                 | Description                                                    | Example                                      |
+| ---------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| **Target URL**         | Destination web address (auto-prefixes `https://` if omitted). | `[https://example.com](https://example.com)` |
+| **Stay Open For**      | Dwell time to keep the browser instance alive per request.     | `5` (Seconds/Minutes)                        |
+| **Total Requests (N)** | Number of consecutive requests/sessions to execute.            | `10`                                         |
+| **Theme Switch**       | Toggles UI between Dark and Light mode.                        | `Dark Mode` / `Light Mode`                   |
+| **Stop Button**        | Halts the active request loop immediately.                     | —                                            |
+
+---
+
+## Manual Binary Placement (Offline Mode)
+
+If you are running in an offline environment or downloaded Chromium binaries manually (e.g., `chrome-win64.zip`):
+
+1. Extract the folder into your project directory as `./chrome-win64/chrome.exe`, **OR**
+2. Place it into Playwright's local AppData directory:
+
+```text
+%LOCALAPPDATA%\ms-playwright\chromium-<version>\chrome-win64\chrome.exe
+
+```
+
+The app will automatically locate and use the binary.
+
+---
+
+## Known Limitations
+
+- **WAF / Bot Protection:** Advanced anti-bot protections (Cloudflare Turnstile, Akamai, DataDome) may detect default headless flags and return `403 Forbidden` or challenge pages.
+- **Resource Usage:** Headless browser automation consumes significantly more RAM (~100–300 MB per active process) than lightweight HTTP client libraries (`requests`, `httpx`).
+- **Main Document Status:** The HTTP status code logged reflects the top-level document response. Subresource failures (e.g., 404 images or blocked third-party analytics) do not alter the main document status.
+
+---
+
+## License
+
+Distributed under the MIT License. See `LICENSE` for more information.
