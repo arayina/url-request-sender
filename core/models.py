@@ -19,3 +19,7 @@ class InstanceConfig:
     max_wait: float
     random_wait: bool = False
     proxy: ProxyConfig | None = None
+@dataclass
+class TargetConfig:
+    url: str
+    proxy: ProxyConfig | None = None

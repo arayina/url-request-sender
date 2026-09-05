@@ -1,8 +1,12 @@
-import time
-
+from core.factory import InstanceFactory
 from core.manager import InstanceManager
-from core.models import InstanceConfig, ProxyConfig
-from core.instance import BrowserInstance
+
+
+urls = [
+    "https://google.com",
+    "https://youtube.com",
+    "https://wikipedia.org",
+]
 
 
 manager = InstanceManager(
@@ -10,81 +14,28 @@ manager = InstanceManager(
 )
 
 
-configs = [
-    InstanceConfig(
-        name="instance-1",
-        url="https://google.com",
-        total_requests=10,
-        min_wait=5,
-        max_wait=5,
-        random_wait=False,
-        proxy=ProxyConfig(
-            type="socks5",
-            host="127.0.0.1",
-            port=10808,
-        ),
-    ),
-
-    InstanceConfig(
-        name="instance-2",
-        url="https://youtube.com",
-        total_requests=10,
-        min_wait=5,
-        max_wait=5,
-        random_wait=False,
-        proxy=None,
-    ),
-
-    InstanceConfig(
-        name="instance-3",
-        url="https://wikipedia.org",
-        total_requests=10,
-        min_wait=5,
-        max_wait=5,
-        random_wait=False,
-        proxy=ProxyConfig(
-            type="socks5",
-            host="127.0.0.1",
-            port=10809,
-        ),
-    ),
-]
+instances = InstanceFactory.create_many(
+    urls=urls,
+    total_requests=2,
+    min_wait=2,
+    max_wait=5,
+    random_wait=True,
+)
 
 
-for config in configs:
-    manager.add_instance(
-        BrowserInstance(config)
-    )
+for instance in instances:
+    manager.add_instance(instance)
 
 
-print("Starting all instances...")
-
-manager.start_all()
-
-
-time.sleep(2)
-
-
-print("\nStatus before stop:")
+print("Created instances:\n")
 
 for instance in manager.list_instances():
     print(
         f"{instance.config.name}"
-        f" → {instance.status}"
-    )
-
-
-print("\nStopping all instances...")
-
-manager.stop_all()
-
-
-print("\nFinal status:")
-
-for instance in manager.list_instances():
-    print(
-        f"{instance.config.name}"
-        f" → {instance.status}"
+        f" → "
+        f"{instance.config.url}"
+        f" → "
+        f"{instance.status}"
     )
 
 
