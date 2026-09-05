@@ -8,7 +8,7 @@ class BrowserInstance:
 
     def __init__(self, config: InstanceConfig):
         self.config = config
-        self.runner = BrowserRunner()
+        self.runner = BrowserRunner(instance_name=config.name)
 
         self.status = "idle"
         self.results = []

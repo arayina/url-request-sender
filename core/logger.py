@@ -1,20 +1,29 @@
 from datetime import datetime
 from pathlib import Path
+import threading
 
 
 class Logger:
 
-    def __init__(self, log_dir: str = "logs"):
-        self.log_dir = Path(log_dir)
+    def __init__(self, instance_name: str):
+        self.instance_name = instance_name
 
+        self.log_dir = Path("logs")
         self.log_dir.mkdir(
             parents=True,
             exist_ok=True,
         )
 
+        self.log_file = (
+            self.log_dir /
+            f"{self.instance_name}.log"
+        )
+
+        self.lock = threading.Lock()
+
     def _write(
         self,
-        instance_name: str,
+        level: str,
         message: str,
     ):
         timestamp = datetime.now().strftime(
@@ -23,39 +32,34 @@ class Logger:
 
         line = (
             f"[{timestamp}] "
-            f"[{instance_name}] "
+            f"[{self.instance_name}] "
+            f"{level}: "
             f"{message}"
         )
 
         print(line)
 
-        log_file = (
-            self.log_dir
-            / f"{instance_name}.log"
+        with self.lock:
+            with self.log_file.open(
+                "a",
+                encoding="utf-8",
+            ) as file:
+                file.write(line + "\n")
+
+    def info(self, message: str):
+        self._write(
+            "INFO",
+            message,
         )
 
-        with log_file.open(
-            "a",
-            encoding="utf-8",
-        ) as file:
-            file.write(line + "\n")
-
-    def info(
-        self,
-        instance_name: str,
-        message: str,
-    ):
+    def warning(self, message: str):
         self._write(
-            instance_name,
-            f"INFO: {message}",
+            "WARNING",
+            message,
         )
 
-    def error(
-        self,
-        instance_name: str,
-        message: str,
-    ):
+    def error(self, message: str):
         self._write(
-            instance_name,
-            f"ERROR: {message}",
+            "ERROR",
+            message,
         )

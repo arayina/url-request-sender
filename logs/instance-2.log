@@ -58,3 +58,11 @@ Call log:
 Call log:
   - navigating to "https://youtube.com/", waiting until "load"
  | duration=2.583s
+[2026-09-05 15:27:58] [instance-2] INFO: Request 1/3 started → https://youtube.com
+[2026-09-05 15:28:57] [instance-2] INFO: Request 1/3 started → https://youtube.com
+[2026-09-05 15:33:35] [instance-2] INFO: Request 1/3 started → https://youtube.com
+[2026-09-05 15:33:38] [instance-2] ERROR: Request 1/3 failed → Page.goto: net::ERR_CONNECTION_REFUSED at https://youtube.com/
+Call log:
+  - navigating to "https://youtube.com/", waiting until "load"
+ | duration=2.105s
+[2026-09-05 15:33:38] [instance-2] INFO: Request 2/3 started → https://youtube.com

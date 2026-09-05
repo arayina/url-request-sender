@@ -58,3 +58,11 @@ Call log:
 Call log:
   - navigating to "https://wikipedia.org/", waiting until "load"
  | duration=2.035s
+[2026-09-05 15:27:58] [instance-3] INFO: Request 1/3 started → https://wikipedia.org
+[2026-09-05 15:28:57] [instance-3] INFO: Request 1/3 started → https://wikipedia.org
+[2026-09-05 15:33:35] [instance-3] INFO: Request 1/3 started → https://wikipedia.org
+[2026-09-05 15:33:38] [instance-3] ERROR: Request 1/3 failed → Page.goto: net::ERR_PROXY_CONNECTION_FAILED at https://wikipedia.org/
+Call log:
+  - navigating to "https://wikipedia.org/", waiting until "load"
+ | duration=2.061s
+[2026-09-05 15:33:38] [instance-3] INFO: Request 2/3 started → https://wikipedia.org

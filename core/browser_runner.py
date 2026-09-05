@@ -16,8 +16,8 @@ from core.statistics import RunStatistics
 
 class BrowserRunner:
 
-    def __init__(self):
-        self.logger = Logger()
+    def __init__(self, instance_name: str):
+        self.logger = Logger(instance_name)
 
     def find_local_chromium_executable(self) -> str | None:
         search_locations = []
@@ -210,7 +210,6 @@ class BrowserRunner:
                         break
 
                     self.logger.info(
-                        instance_name,
                         (
                             f"Request "
                             f"{iteration}/{total_requests} "
@@ -275,7 +274,6 @@ class BrowserRunner:
                         results.append(result)
 
                         self.logger.info(
-                            instance_name,
                             (
                                 f"Request "
                                 f"{iteration}/{total_requests} "
@@ -303,7 +301,6 @@ class BrowserRunner:
                         if page_wait_seconds > 0:
 
                             self.logger.info(
-                                instance_name,
                                 (
                                     f"Page wait → "
                                     f"{page_wait_seconds:.3f}s"
@@ -345,7 +342,6 @@ class BrowserRunner:
                             if request_wait_seconds > 0:
 
                                 self.logger.info(
-                                    instance_name,
                                     (
                                         f"Request wait → "
                                         f"{request_wait_seconds:.3f}s"
@@ -377,7 +373,6 @@ class BrowserRunner:
                         )
 
                         self.logger.error(
-                            instance_name,
                             (
                                 f"Request "
                                 f"{iteration}/{total_requests} "
@@ -404,7 +399,6 @@ class BrowserRunner:
                         )
 
                         self.logger.error(
-                            instance_name,
                             (
                                 f"Request "
                                 f"{iteration}/{total_requests} "
