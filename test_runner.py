@@ -96,5 +96,40 @@ for instance in manager.list_instances():
     for result in instance.get_results():
         print(result)
 
+print("\nStatistics:")
+
+for instance in manager.list_instances():
+
+    stats = instance.get_statistics()
+
+    print(
+        f"\n{instance.config.name}"
+    )
+
+    print(
+        f"Total: {stats['total']}"
+    )
+
+    print(
+        f"Success: {stats['success']}"
+    )
+
+    print(
+        f"Failed: {stats['failed']}"
+    )
+
+    print(
+        f"Success rate: {stats['success_rate']}%"
+    )
+
+    print(
+        f"Total duration: "
+        f"{stats['total_duration']}s"
+    )
+
+    print(
+        f"Average duration: "
+        f"{stats['average_duration']}s"
+    )
 
 manager.shutdown()

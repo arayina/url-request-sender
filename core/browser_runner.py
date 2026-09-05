@@ -12,7 +12,7 @@ from playwright.sync_api import (
 
 from core.logger import Logger
 from core.models import ProxyConfig
-
+from core.statistics import RunStatistics
 
 class BrowserRunner:
 
@@ -228,7 +228,7 @@ class BrowserRunner:
 
                         response = page.goto(
                             url,
-                            timeout=30000,
+                            timeout=5000,
                             wait_until="load",
                         )
 
@@ -430,3 +430,8 @@ class BrowserRunner:
                 browser.close()
 
         return results
+    
+    def get_statistics(self):
+        return RunStatistics.calculate(
+            self.results
+        )

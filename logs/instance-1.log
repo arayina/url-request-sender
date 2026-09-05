@@ -11,3 +11,38 @@ Call log:
   - navigating to "https://google.com/", waiting until "load"
 
 [2026-09-05 15:15:40] [instance-1] INFO: Request 1/3 started → https://google.com
+[2026-09-05 15:16:06] [instance-1] INFO: Request 1/3 completed → status=200 | duration=25.448s
+[2026-09-05 15:16:06] [instance-1] INFO: Page wait → 2.638s
+[2026-09-05 15:16:08] [instance-1] INFO: Request wait → 8.755s
+[2026-09-05 15:16:17] [instance-1] INFO: Request 2/3 started → https://google.com
+[2026-09-05 15:16:27] [instance-1] INFO: Request 2/3 completed → status=200 | duration=9.545s
+[2026-09-05 15:16:27] [instance-1] INFO: Page wait → 2.792s
+[2026-09-05 15:16:29] [instance-1] INFO: Request wait → 5.809s
+[2026-09-05 15:16:35] [instance-1] INFO: Request 3/3 started → https://google.com
+[2026-09-05 15:16:39] [instance-1] INFO: Request 3/3 completed → status=200 | duration=3.731s
+[2026-09-05 15:16:39] [instance-1] INFO: Page wait → 2.887s
+[2026-09-05 15:18:35] [instance-1] INFO: Request 1/3 started → https://google.com
+[2026-09-05 15:18:56] [instance-1] INFO: Request 1/3 completed → status=200 | duration=20.717s
+[2026-09-05 15:18:56] [instance-1] INFO: Page wait → 4.968s
+[2026-09-05 15:19:01] [instance-1] INFO: Request wait → 6.483s
+[2026-09-05 15:19:08] [instance-1] INFO: Request 2/3 started → https://google.com
+[2026-09-05 15:19:34] [instance-1] INFO: Request 2/3 completed → status=200 | duration=25.898s
+[2026-09-05 15:19:34] [instance-1] INFO: Page wait → 2.123s
+[2026-09-05 15:19:36] [instance-1] INFO: Request wait → 6.236s
+[2026-09-05 15:19:42] [instance-1] INFO: Request 3/3 started → https://google.com
+[2026-09-05 15:20:12] [instance-1] ERROR: Request 3/3 failed → Page.goto: Timeout 30000ms exceeded.
+Call log:
+  - navigating to "https://google.com/", waiting until "load"
+ | duration=30.010s
+[2026-09-05 15:21:29] [instance-1] INFO: Request 1/3 started → https://google.com
+[2026-09-05 15:21:51] [instance-1] INFO: Request 1/3 completed → status=200 | duration=21.7s
+[2026-09-05 15:21:51] [instance-1] INFO: Page wait → 4.582s
+[2026-09-05 15:21:55] [instance-1] INFO: Request wait → 9.214s
+[2026-09-05 15:22:04] [instance-1] INFO: Request 2/3 started → https://google.com
+[2026-09-05 15:22:34] [instance-1] ERROR: Request 2/3 failed → Page.goto: Timeout 30000ms exceeded.
+Call log:
+  - navigating to "https://google.com/", waiting until "load"
+ | duration=30.006s
+[2026-09-05 15:22:35] [instance-1] INFO: Request 3/3 started → https://google.com
+[2026-09-05 15:22:57] [instance-1] INFO: Request 3/3 completed → status=200 | duration=22.592s
+[2026-09-05 15:22:57] [instance-1] INFO: Page wait → 3.406s

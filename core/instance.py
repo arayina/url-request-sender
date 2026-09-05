@@ -2,7 +2,7 @@ import threading
 
 from core.browser_runner import BrowserRunner
 from core.models import InstanceConfig
-
+from core.statistics import RunStatistics
 
 class BrowserInstance:
 
@@ -79,3 +79,8 @@ class BrowserInstance:
 
     def get_results(self):
         return self.results
+    
+    def get_statistics(self):
+        return RunStatistics.calculate(
+            self.results
+        )
