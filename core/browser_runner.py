@@ -5,7 +5,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
-
+from core.models import ProxyConfig
 
 class BrowserRunner:
 
@@ -88,23 +88,42 @@ class BrowserRunner:
                 f"{process.returncode}"
             )
 
-    def launch_browser(self, playwright):
+    def launch_browser(
+        self,
+        playwright,
+        proxy: ProxyConfig | None = None,
+    ):
         exec_path = self.find_local_chromium_executable()
+
+        launch_options = {
+            "headless": True,
+        }
+
+        if proxy is not None:
+            launch_options["proxy"] = {
+                "server": f"{proxy.type}://{proxy.host}:{proxy.port}"
+            }
+
+            if proxy.username:
+                launch_options["proxy"]["username"] = proxy.username
+
+            if proxy.password:
+                launch_options["proxy"]["password"] = proxy.password
 
         if exec_path:
             return playwright.chromium.launch(
                 executable_path=exec_path,
-                headless=True
+                **launch_options
             )
 
         try:
             return playwright.chromium.launch(
                 channel="chromium",
-                headless=True
+                **launch_options
             )
         except Exception:
             return playwright.chromium.launch(
-                headless=True
+                **launch_options
             )
 
     def run(
@@ -113,7 +132,8 @@ class BrowserRunner:
         total_requests: int,
         min_sec: float,
         max_sec: float,
-        random_wait: bool = False,
+        random_wait: bool,
+        proxy: ProxyConfig | None = None,
     ):
         if not self.find_local_chromium_executable():
             self.install_browser()
@@ -122,7 +142,10 @@ class BrowserRunner:
 
         with sync_playwright() as playwright:
 
-            browser = self.launch_browser(playwright)
+            browser = self.launch_browser(
+                playwright,
+                proxy=proxy,
+            )
 
             try:
 

@@ -1,8 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, Future
 
 from core.instance import BrowserInstance
-from core.models import InstanceConfig
-
+from core.models import InstanceConfig, ProxyConfig
 
 class InstanceManager:
 
@@ -31,10 +30,21 @@ class InstanceManager:
         min_wait: float,
         max_wait: float,
         random_wait: bool = False,
+        proxies: list[ProxyConfig | None] | None = None,
     ):
         created_instances = []
 
+        if proxies is not None and len(proxies) != len(urls):
+            raise ValueError(
+                "Number of proxies must match number of URLs."
+            )
+
         for index, url in enumerate(urls, start=1):
+
+            proxy = None
+
+            if proxies is not None:
+                proxy = proxies[index - 1]
 
             config = InstanceConfig(
                 name=f"instance-{index}",
@@ -43,6 +53,7 @@ class InstanceManager:
                 min_wait=min_wait,
                 max_wait=max_wait,
                 random_wait=random_wait,
+                proxy=proxy,
             )
 
             instance = self.create_instance(config)
