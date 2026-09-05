@@ -1,6 +1,9 @@
-from core.instance import BrowserInstance
 from core.manager import InstanceManager
-from core.models import ProxyConfig, RunConfig, TargetConfig
+from core.models import (
+    ProxyConfig,
+    RunConfig,
+    TargetConfig,
+)
 
 
 def print_menu():
@@ -21,10 +24,12 @@ def print_menu():
 
 
 def create_manager() -> InstanceManager:
-    return InstanceManager(max_workers=3)
+    return InstanceManager(
+        max_workers=3
+    )
 
 
-def create_default_run_config() -> RunConfig:
+def create_run_config() -> RunConfig:
     return RunConfig(
         total_requests=3,
 
@@ -42,6 +47,19 @@ def create_default_run_config() -> RunConfig:
 def create_target() -> TargetConfig:
     url = input("URL: ").strip()
 
+    if not url:
+        raise ValueError(
+            "URL cannot be empty."
+        )
+
+    if not (
+        url.startswith("http://")
+        or url.startswith("https://")
+    ):
+        raise ValueError(
+            "URL must start with http:// or https://"
+        )
+
     use_proxy = input(
         "Use proxy? (y/n): "
     ).strip().lower()
@@ -53,14 +71,16 @@ def create_target() -> TargetConfig:
 
     proxy_type = input(
         "Proxy type (http/https/socks5): "
-    ).strip()
+    ).strip().lower()
 
     host = input(
         "Proxy host: "
     ).strip()
 
     port = int(
-        input("Proxy port: ").strip()
+        input(
+            "Proxy port: "
+        ).strip()
     )
 
     username = input(
@@ -85,7 +105,9 @@ def create_target() -> TargetConfig:
     )
 
 
-def list_instances(manager: InstanceManager):
+def list_instances(
+    manager: InstanceManager,
+):
     instances = manager.list_instances()
 
     if not instances:
@@ -95,11 +117,39 @@ def list_instances(manager: InstanceManager):
     print("\nInstances:")
 
     for instance in instances:
+        proxy = instance.config.proxy
+
         print(
             f"- {instance.config.name}"
             f" | {instance.config.url}"
+            f" | proxy={proxy}"
             f" | status={instance.status}"
         )
+
+
+def select_instance(
+    manager: InstanceManager,
+) -> str:
+
+    instances = manager.list_instances()
+
+    if not instances:
+        raise RuntimeError(
+            "No instances available."
+        )
+
+    list_instances(manager)
+
+    name = input(
+        "\nInstance name: "
+    ).strip()
+
+    if not name:
+        raise ValueError(
+            "Instance name cannot be empty."
+        )
+
+    return name
 
 
 def show_results(
@@ -108,7 +158,9 @@ def show_results(
 ):
     results = manager.get_results(name)
 
-    print(f"\nResults: {name}")
+    print(
+        f"\nResults: {name}"
+    )
 
     if not results:
         print("No results.")
@@ -118,8 +170,46 @@ def show_results(
         results,
         start=1,
     ):
-        print(f"\nRequest {index}:")
-        print(result)
+        print(
+            f"\nRequest {index}:"
+        )
+
+        print(
+            f"  Success: "
+            f"{result.get('success')}"
+        )
+
+        if result.get("success"):
+            print(
+                f"  Status: "
+                f"{result.get('status')}"
+            )
+
+            print(
+                f"  Status text: "
+                f"{result.get('status_text')}"
+            )
+
+            print(
+                f"  URL: "
+                f"{result.get('url')}"
+            )
+
+            print(
+                f"  Title: "
+                f"{result.get('title')}"
+            )
+
+        else:
+            print(
+                f"  Error: "
+                f"{result.get('error')}"
+            )
+
+        print(
+            f"  Duration: "
+            f"{result.get('duration')}s"
+        )
 
 
 def show_statistics(
@@ -130,18 +220,35 @@ def show_statistics(
 
     statistics = instance.get_statistics()
 
-    print(f"\nStatistics: {name}")
-    print(f"Total: {statistics.total}")
-    print(f"Success: {statistics.success}")
-    print(f"Failed: {statistics.failed}")
+    print(
+        f"\nStatistics: {name}"
+    )
+
+    print(
+        f"Total: "
+        f"{statistics.total}"
+    )
+
+    print(
+        f"Success: "
+        f"{statistics.success}"
+    )
+
+    print(
+        f"Failed: "
+        f"{statistics.failed}"
+    )
+
     print(
         f"Success rate: "
         f"{statistics.success_rate:.2f}%"
     )
+
     print(
         f"Total duration: "
         f"{statistics.total_duration:.3f}s"
     )
+
     print(
         f"Average duration: "
         f"{statistics.average_duration:.3f}s"
@@ -161,10 +268,15 @@ def main():
 
             try:
 
+                # --------------------------------
+                # Create instance
+                # --------------------------------
+
                 if choice == "1":
+
                     target = create_target()
 
-                    run_config = create_default_run_config()
+                    run_config = create_run_config()
 
                     instance = manager.create_instance(
                         target=target,
@@ -176,91 +288,162 @@ def main():
                         f"{instance.config.name}"
                     )
 
+                # --------------------------------
+                # List instances
+                # --------------------------------
+
                 elif choice == "2":
-                    list_instances(manager)
+
+                    list_instances(
+                        manager
+                    )
+
+                # --------------------------------
+                # Start instance
+                # --------------------------------
 
                 elif choice == "3":
-                    name = input(
-                        "Instance name: "
-                    ).strip()
+
+                    name = select_instance(
+                        manager
+                    )
 
                     manager.start(name)
 
                     print(
-                        f"Started: {name}"
+                        f"\nStarted: {name}"
                     )
 
+                # --------------------------------
+                # Start all
+                # --------------------------------
+
                 elif choice == "4":
+
                     manager.start_all()
 
                     print(
                         "\nAll instances started."
                     )
 
+                # --------------------------------
+                # Stop instance
+                # --------------------------------
+
                 elif choice == "5":
-                    name = input(
-                        "Instance name: "
-                    ).strip()
+
+                    name = select_instance(
+                        manager
+                    )
 
                     manager.stop(name)
 
                     print(
-                        f"Stopped: {name}"
+                        f"\nStopped: {name}"
                     )
 
+                # --------------------------------
+                # Stop all
+                # --------------------------------
+
                 elif choice == "6":
+
                     manager.stop_all()
 
                     print(
                         "\nAll instances stopped."
                     )
 
+                # --------------------------------
+                # Restart instance
+                # --------------------------------
+
                 elif choice == "7":
-                    name = input(
-                        "Instance name: "
-                    ).strip()
+
+                    name = select_instance(
+                        manager
+                    )
 
                     manager.restart(name)
 
                     print(
-                        f"Restarted: {name}"
+                        f"\nRestarted: {name}"
                     )
 
+                # --------------------------------
+                # Results
+                # --------------------------------
+
                 elif choice == "8":
-                    name = input(
-                        "Instance name: "
-                    ).strip()
+
+                    name = select_instance(
+                        manager
+                    )
 
                     show_results(
                         manager,
                         name,
                     )
 
+                # --------------------------------
+                # Statistics
+                # --------------------------------
+
                 elif choice == "9":
-                    name = input(
-                        "Instance name: "
-                    ).strip()
+
+                    name = select_instance(
+                        manager
+                    )
 
                     show_statistics(
                         manager,
                         name,
                     )
 
+                # --------------------------------
+                # Exit
+                # --------------------------------
+
                 elif choice == "0":
-                    print("\nExiting...")
+
+                    print(
+                        "\nExiting..."
+                    )
+
                     break
 
                 else:
+
                     print(
                         "\nInvalid option."
                     )
 
-            except Exception as error:
+            except ValueError as error:
+
                 print(
-                    f"\nError: {error}"
+                    f"\nInput error: {error}"
+                )
+
+            except KeyError as error:
+
+                print(
+                    f"\nInstance error: {error}"
+                )
+
+            except RuntimeError as error:
+
+                print(
+                    f"\nRuntime error: {error}"
+                )
+
+            except Exception as error:
+
+                print(
+                    f"\nUnexpected error: {error}"
                 )
 
     finally:
+
         manager.shutdown()
 
 
