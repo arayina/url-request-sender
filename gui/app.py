@@ -203,32 +203,23 @@ class RequestRunnerGUI(ctk.CTk):
         ]
 
         self.settings_entries = []
+        self.setting_fields = []
 
-        for index, (label, default) in enumerate(fields):
-            row = (index // 2) * 2
-            col = index % 2
-
-            ctk.CTkLabel(
-                frame, text=label
-            ).grid(row=row, column=col, padx=8, pady=(10, 4), sticky="w")
+        for label, default in fields:
+            label_widget = ctk.CTkLabel(frame, text=label)
 
             entry = ctk.CTkEntry(frame)
             entry.insert(0, default)
-            entry.grid(
-                row=row + 1, column=col,
-                padx=8, pady=(0, 10),
-                sticky="ew"
-            )
+
+            self.setting_fields.append((label_widget, entry))
             self.settings_entries.append(entry)
 
         self.random_checkbox = ctk.CTkCheckBox(
-            frame, text="Random"
+            frame,
+            text="Random",
+            command=self._toggle_random_waits,
         )
         self.random_checkbox.select()
-        self.random_checkbox.grid(
-            row=6, column=0, columnspan=2,
-            padx=8, pady=(0, 10), sticky="w"
-        )
 
         self.warp_enabled = ctk.BooleanVar(value=False)
         self.warp_checkbox = ctk.CTkCheckBox(
@@ -237,14 +228,10 @@ class RequestRunnerGUI(ctk.CTk):
             variable=self.warp_enabled,
             command=self._toggle_warp_proxy,
         )
-        self.warp_checkbox.grid(
-            row=7, column=0, columnspan=2,
-            padx=8, pady=(0, 10), sticky="w"
-        )
 
-        ctk.CTkLabel(
+        self.warp_proxy_type_label = ctk.CTkLabel(
             frame, text="WARP proxy type"
-        ).grid(row=8, column=0, padx=8, pady=(0, 4), sticky="w")
+        )
 
         self.warp_proxy_type = ctk.CTkOptionMenu(
             frame,
@@ -253,21 +240,90 @@ class RequestRunnerGUI(ctk.CTk):
             state="disabled",
         )
         self.warp_proxy_type.set("socks5")
-        self.warp_proxy_type.grid(
-            row=9, column=0, padx=8, pady=(0, 10), sticky="ew"
-        )
 
-        ctk.CTkLabel(
+        self.warp_proxy_port_label = ctk.CTkLabel(
             frame, text="WARP proxy port"
-        ).grid(row=8, column=1, padx=8, pady=(0, 4), sticky="w")
+        )
 
         self.warp_proxy_port = ctk.CTkEntry(
             frame,
             placeholder_text="Port configured in WARP",
             state="disabled",
         )
+
+        self._layout_settings_fields()
+
+    def _toggle_random_waits(self):
+        self._layout_settings_fields()
+
+    def _layout_settings_fields(self):
+        random_enabled = self.random_checkbox.get() == 1
+
+        visible_fields = [0, 1, 3, 5]
+
+        if random_enabled:
+            visible_fields = [0, 1, 2, 3, 4, 5]
+
+        labels = {
+            0: "Requests",
+            1: "Page wait min" if random_enabled else "Page wait",
+            2: "Page wait max",
+            3: "Request wait min" if random_enabled else "Request wait",
+            4: "Request wait max",
+            5: "Page timeout (sec)",
+        }
+
+        for label_widget, entry in self.setting_fields:
+            label_widget.grid_forget()
+            entry.grid_forget()
+
+        for slot, index in enumerate(visible_fields):
+            row = (slot // 2) * 2
+            col = slot % 2
+            label_widget, entry = self.setting_fields[index]
+
+            label_widget.configure(text=labels[index])
+            label_widget.grid(
+                row=row, column=col,
+                padx=8, pady=(10, 4), sticky="w"
+            )
+            entry.grid(
+                row=row + 1, column=col,
+                padx=8, pady=(0, 10), sticky="ew"
+            )
+
+        controls_row = (len(visible_fields) // 2) * 2
+
+        self.random_checkbox.grid_forget()
+        self.warp_checkbox.grid_forget()
+        self.warp_proxy_type_label.grid_forget()
+        self.warp_proxy_type.grid_forget()
+        self.warp_proxy_port_label.grid_forget()
+        self.warp_proxy_port.grid_forget()
+
+        self.random_checkbox.grid(
+            row=controls_row, column=0, columnspan=2,
+            padx=8, pady=(0, 10), sticky="w"
+        )
+        self.warp_checkbox.grid(
+            row=controls_row + 1, column=0, columnspan=2,
+            padx=8, pady=(0, 10), sticky="w"
+        )
+        self.warp_proxy_type_label.grid(
+            row=controls_row + 2, column=0,
+            padx=8, pady=(0, 4), sticky="w"
+        )
+        self.warp_proxy_port_label.grid(
+            row=controls_row + 2, column=1,
+            padx=8, pady=(0, 4), sticky="w"
+        )
+        self.warp_proxy_type.grid(
+            row=controls_row + 3, column=0,
+            padx=8, pady=(0, 10), sticky="ew"
+        )
         self.warp_proxy_port.grid(
-            row=9, column=1, padx=8, pady=(0, 10), sticky="ew"
+            row=controls_row + 3, column=1,
+            padx=8, pady=(0, 10), sticky="ew"
         )
 
     def _toggle_warp_proxy(self):
