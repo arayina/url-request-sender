@@ -42,6 +42,8 @@ class RunConfig:
     request_wait_min: float
     request_wait_max: float
 
+    page_timeout_seconds: float = 30.0
+
     random_page_wait: bool = True
     random_request_wait: bool = True
 
@@ -71,6 +73,11 @@ class RunConfig:
                 "request_wait_max cannot be less than request_wait_min."
             )
 
+        if self.page_timeout_seconds <= 0:
+            raise ValueError(
+                "page_timeout_seconds must be greater than zero."
+            )
+
 
 @dataclass
 class InstanceConfig:
@@ -84,6 +91,8 @@ class InstanceConfig:
 
     request_wait_min: float
     request_wait_max: float
+
+    page_timeout_seconds: float = 30.0
 
     random_page_wait: bool = True
     random_request_wait: bool = True

@@ -182,6 +182,8 @@ class BrowserRunner:
         request_wait_min: float,
         request_wait_max: float,
 
+        page_timeout_seconds: float,
+
         random_page_wait: bool,
         random_request_wait: bool,
 
@@ -196,7 +198,7 @@ class BrowserRunner:
 
         attempted_requests = 0
         successful_requests = 0
-        failed_request = None
+        failed_requests = 0
         stopped = False
 
         with sync_playwright() as playwright:
@@ -248,14 +250,12 @@ class BrowserRunner:
                         time.perf_counter()
                     )
 
-                    request_failed = False
-
                     try:
 
                         response = page.goto(
                             url,
-                            timeout=5000,
-                            wait_until="load",
+                            timeout=int(page_timeout_seconds * 1000),
+                            wait_until="domcontentloaded",
                         )
 
                         duration = (
@@ -320,8 +320,7 @@ class BrowserRunner:
 
                         else:
 
-                            request_failed = True
-                            failed_request = iteration
+                            failed_requests += 1
 
                             self.logger.error(
                                 f"Request "
@@ -340,8 +339,7 @@ class BrowserRunner:
                             - request_started_at
                         )
 
-                        request_failed = True
-                        failed_request = iteration
+                        failed_requests += 1
 
                         result = {
                             "success": False,
@@ -370,8 +368,7 @@ class BrowserRunner:
                             - request_started_at
                         )
 
-                        request_failed = True
-                        failed_request = iteration
+                        failed_requests += 1
 
                         result = {
                             "success": False,
@@ -396,36 +393,6 @@ class BrowserRunner:
                     finally:
 
                         context.close()
-
-                    # ---------------------------------
-                    # Request failed
-                    # ---------------------------------
-
-                    if request_failed:
-
-                        self.logger.error(
-                            f"Instance failed at request "
-                            f"{failed_request}/"
-                            f"{total_requests}"
-                        )
-
-                        remaining_requests = (
-                            total_requests
-                            - attempted_requests
-                        )
-
-                        self.logger.error(
-                            f"Execution stopped after "
-                            f"{attempted_requests}/"
-                            f"{total_requests} requests "
-                            f"| successful="
-                            f"{successful_requests} "
-                            f"| failed=1 "
-                            f"| remaining="
-                            f"{remaining_requests}"
-                        )
-
-                        break
 
                     # ---------------------------------
                     # All requests completed
@@ -549,12 +516,6 @@ class BrowserRunner:
                         f"{remaining_requests}"
                     )
 
-                elif failed_request is not None:
-
-                    # Failure was already logged
-                    # immediately after the failed request.
-                    pass
-
                 elif (
                     attempted_requests
                     == total_requests
@@ -562,8 +523,9 @@ class BrowserRunner:
 
                     self.logger.info(
                         f"Execution completed: "
-                        f"{attempted_requests}/"
-                        f"{total_requests} requests"
+                        f"{attempted_requests}/{total_requests} requests "
+                        f"| successful={successful_requests} "
+                        f"| failed={failed_requests}"
                     )
 
             finally:

@@ -56,6 +56,8 @@ class BrowserInstance:
                 request_wait_min=self.config.request_wait_min,
                 request_wait_max=self.config.request_wait_max,
 
+                page_timeout_seconds=self.config.page_timeout_seconds,
+
                 random_page_wait=self.config.random_page_wait,
                 random_request_wait=self.config.random_request_wait,
 
@@ -68,11 +70,11 @@ class BrowserInstance:
             if self.stop_event.is_set():
                 self.status = "stopped"
 
-            elif self.failed > 0:
-                self.status = "failed"
-
             elif self.executed == self.requested:
                 self.status = "completed"
+
+            elif self.failed > 0:
+                self.status = "failed"
 
             else:
                 self.status = "failed"

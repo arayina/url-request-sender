@@ -187,7 +187,7 @@ class RequestRunnerGUI(ctk.CTk):
         frame = ctk.CTkFrame(self, corner_radius=10)
         frame.grid(row=1, column=0, padx=16, pady=8, sticky="ew")
 
-        for col in range(5):
+        for col in range(6):
             frame.grid_columnconfigure(col, weight=1)
 
         fields = [
@@ -196,6 +196,7 @@ class RequestRunnerGUI(ctk.CTk):
             ("Page wait max", "8"),
             ("Request wait min", "2"),
             ("Request wait max", "5"),
+            ("Page timeout (sec)", "30"),
         ]
 
         self.settings_entries = []
@@ -219,7 +220,7 @@ class RequestRunnerGUI(ctk.CTk):
         )
         self.random_checkbox.select()
         self.random_checkbox.grid(
-            row=2, column=0, columnspan=5,
+            row=2, column=0, columnspan=6,
             padx=8, pady=(0, 10), sticky="w"
         )
 
@@ -353,6 +354,7 @@ class RequestRunnerGUI(ctk.CTk):
             page_max = float(self.settings_entries[2].get().strip())
             request_min = float(self.settings_entries[3].get().strip())
             request_max = float(self.settings_entries[4].get().strip())
+            page_timeout = float(self.settings_entries[5].get().strip())
         except ValueError as exc:
             raise ValueError(
                 "Requests and wait values must be numeric."
@@ -366,6 +368,7 @@ class RequestRunnerGUI(ctk.CTk):
             page_wait_max=page_max,
             request_wait_min=request_min,
             request_wait_max=request_max,
+            page_timeout_seconds=page_timeout,
             random_page_wait=random_wait,
             random_request_wait=random_wait,
         )

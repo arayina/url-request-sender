@@ -94,6 +94,7 @@ python main.py
 | **Target URL**         | Destination web address (auto-prefixes `https://` if omitted). | `[https://example.com](https://example.com)` |
 | **Stay Open For**      | Dwell time to keep the browser instance alive per request.     | `5` (Seconds/Minutes)                        |
 | **Total Requests (N)** | Number of consecutive requests/sessions to execute.            | `10`                                         |
+| **Page Timeout**       | Maximum time allowed for a page to reach DOM-ready state.       | `30` seconds                                 |
 | **Theme Switch**       | Toggles UI between Dark and Light mode.                        | `Dark Mode` / `Light Mode`                   |
 | **Stop Button**        | Halts the active request loop immediately.                     | —                                            |
 
@@ -120,6 +121,7 @@ The app will automatically locate and use the binary.
 - **WAF / Bot Protection:** Advanced anti-bot protections (Cloudflare Turnstile, Akamai, DataDome) may detect default headless flags and return `403 Forbidden` or challenge pages.
 - **Resource Usage:** Headless browser automation consumes significantly more RAM (~100–300 MB per active process) than lightweight HTTP client libraries (`requests`, `httpx`).
 - **Main Document Status:** The HTTP status code logged reflects the top-level document response. Subresource failures (e.g., 404 images or blocked third-party analytics) do not alter the main document status.
+- **Per-request failures:** A failed request is recorded in the final statistics, but does not stop the remaining requests in the same run.
 
 ---
 

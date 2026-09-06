@@ -27,6 +27,8 @@ class InstanceFactory:
             request_wait_min=run_config.request_wait_min,
             request_wait_max=run_config.request_wait_max,
 
+            page_timeout_seconds=run_config.page_timeout_seconds,
+
             random_page_wait=run_config.random_page_wait,
             random_request_wait=run_config.random_request_wait,
 
