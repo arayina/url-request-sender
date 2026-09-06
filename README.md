@@ -11,6 +11,7 @@ A modern, desktop-based GUI tool built with **Python**, **CustomTkinter**, and *
 - **Batch / Loop Requests ($N$ Requests):** Run consecutive automated visits with isolated browser contexts to prevent memory leaks and state carryover.
 - **Safe Cancellation:** Dedicated **Stop** button with interruptible sleep cycles for instant aborts during long runs.
 - **Live UI Logging:** Thread-safe, timestamped logs showing HTTP status codes, resolved redirect URLs, page titles, and Playwright execution errors.
+- **Optional WARP Local Proxy:** Route only this app's browser traffic through a locally configured Cloudflare WARP proxy.
 - **Smart Binary Discovery & Auto-Installer:** Automatically finds local Chromium builds (`chrome-headless-shell` or full `chrome.exe`) and provides a one-click in-app browser downloader.
 
 ---
@@ -95,6 +96,7 @@ python main.py
 | **Stay Open For**      | Dwell time to keep the browser instance alive per request.     | `5` (Seconds/Minutes)                        |
 | **Total Requests (N)** | Number of consecutive requests/sessions to execute.            | `10`                                         |
 | **Page Timeout**       | Maximum time allowed for a page to reach DOM-ready state.       | `30` seconds                                 |
+| **Use WARP local proxy** | Routes all targets through WARP's local SOCKS5 or HTTPS proxy. | `127.0.0.1:<your WARP port>`                 |
 | **Theme Switch**       | Toggles UI between Dark and Light mode.                        | `Dark Mode` / `Light Mode`                   |
 | **Stop Button**        | Halts the active request loop immediately.                     | —                                            |
 
@@ -113,6 +115,17 @@ If you are running in an offline environment or downloaded Chromium binaries man
 ```
 
 The app will automatically locate and use the binary.
+
+---
+
+## Using Cloudflare WARP for This App
+
+1. Install and configure the Cloudflare WARP desktop client.
+2. In WARP, enable its **Local proxy** mode and note the proxy protocol and port you configured.
+3. In this app, enable **Use WARP local proxy**, choose the same protocol, and enter that port.
+4. Leave every target-level **Proxy** option disabled; WARP is applied to every target in the run.
+
+The application does not install, start, stop, or configure WARP. It only connects Playwright to the local proxy you already configured.
 
 ---
 

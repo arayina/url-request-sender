@@ -146,8 +146,8 @@ class RequestRunnerGUI(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title("URL Request Sender")
-        self.geometry("1050x820")
-        self.minsize(900, 700)
+        self.geometry("1050x860")
+        self.minsize(900, 740)
 
         self.manager = None
         self.target_rows = []
@@ -223,6 +223,51 @@ class RequestRunnerGUI(ctk.CTk):
             row=2, column=0, columnspan=6,
             padx=8, pady=(0, 10), sticky="w"
         )
+
+        self.warp_enabled = ctk.BooleanVar(value=False)
+        self.warp_checkbox = ctk.CTkCheckBox(
+            frame,
+            text="Use WARP local proxy",
+            variable=self.warp_enabled,
+            command=self._toggle_warp_proxy,
+        )
+        self.warp_checkbox.grid(
+            row=3, column=0, columnspan=2,
+            padx=8, pady=(0, 10), sticky="w"
+        )
+
+        ctk.CTkLabel(
+            frame, text="WARP proxy type"
+        ).grid(row=3, column=2, padx=8, pady=(0, 10), sticky="e")
+
+        self.warp_proxy_type = ctk.CTkOptionMenu(
+            frame,
+            values=["socks5", "https"],
+            width=100,
+            state="disabled",
+        )
+        self.warp_proxy_type.set("socks5")
+        self.warp_proxy_type.grid(
+            row=3, column=3, padx=8, pady=(0, 10), sticky="w"
+        )
+
+        ctk.CTkLabel(
+            frame, text="WARP proxy port"
+        ).grid(row=3, column=4, padx=8, pady=(0, 10), sticky="e")
+
+        self.warp_proxy_port = ctk.CTkEntry(
+            frame,
+            placeholder_text="Port configured in WARP",
+            state="disabled",
+        )
+        self.warp_proxy_port.grid(
+            row=3, column=5, padx=8, pady=(0, 10), sticky="ew"
+        )
+
+    def _toggle_warp_proxy(self):
+        state = "normal" if self.warp_enabled.get() else "disabled"
+        self.warp_proxy_type.configure(state=state)
+        self.warp_proxy_port.configure(state=state)
 
     def _build_targets(self):
         outer = ctk.CTkFrame(self, corner_radius=10)
@@ -376,6 +421,25 @@ class RequestRunnerGUI(ctk.CTk):
     def _create_targets(self):
         return [row.get_target() for row in self.target_rows]
 
+    def _get_warp_proxy(self):
+        if not self.warp_enabled.get():
+            return None
+
+        port_text = self.warp_proxy_port.get().strip()
+
+        try:
+            port = int(port_text)
+        except ValueError as exc:
+            raise ValueError(
+                "WARP local proxy requires the port configured in WARP."
+            ) from exc
+
+        return ProxyConfig(
+            type=self.warp_proxy_type.get(),
+            host="127.0.0.1",
+            port=port,
+        )
+
     def start_all(self):
         if self.running:
             return
@@ -383,6 +447,19 @@ class RequestRunnerGUI(ctk.CTk):
         try:
             run_config = self._create_run_config()
             targets = self._create_targets()
+            warp_proxy = self._get_warp_proxy()
+
+            if warp_proxy is not None:
+                if any(target.proxy is not None for target in targets):
+                    raise ValueError(
+                        "Disable target-specific proxies before using WARP "
+                        "local proxy."
+                    )
+
+                targets = [
+                    TargetConfig(url=target.url, proxy=warp_proxy)
+                    for target in targets
+                ]
 
             self.manager = InstanceManager(
                 max_workers=max(1, len(targets))
