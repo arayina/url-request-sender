@@ -146,8 +146,8 @@ class RequestRunnerGUI(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title("URL Request Sender")
-        self.geometry("1050x860")
-        self.minsize(900, 740)
+        self.geometry("1280x820")
+        self.minsize(1080, 700)
 
         self.manager = None
         self.target_rows = []
@@ -155,7 +155,7 @@ class RequestRunnerGUI(ctk.CTk):
         self.monitor_job = None
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(1, weight=2)
 
         self._build_header()
         self._build_settings()
@@ -169,7 +169,10 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_header(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=0, column=0, padx=16, pady=(16, 8), sticky="ew")
+        frame.grid(
+            row=0, column=0, columnspan=2,
+            padx=16, pady=(16, 8), sticky="ew"
+        )
         frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -185,9 +188,9 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_settings(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=1, column=0, padx=16, pady=8, sticky="ew")
+        frame.grid(row=1, column=0, padx=(16, 8), pady=8, sticky="nsew")
 
-        for col in range(6):
+        for col in range(2):
             frame.grid_columnconfigure(col, weight=1)
 
         fields = [
@@ -201,15 +204,18 @@ class RequestRunnerGUI(ctk.CTk):
 
         self.settings_entries = []
 
-        for col, (label, default) in enumerate(fields):
+        for index, (label, default) in enumerate(fields):
+            row = (index // 2) * 2
+            col = index % 2
+
             ctk.CTkLabel(
                 frame, text=label
-            ).grid(row=0, column=col, padx=8, pady=(10, 4), sticky="w")
+            ).grid(row=row, column=col, padx=8, pady=(10, 4), sticky="w")
 
             entry = ctk.CTkEntry(frame)
             entry.insert(0, default)
             entry.grid(
-                row=1, column=col,
+                row=row + 1, column=col,
                 padx=8, pady=(0, 10),
                 sticky="ew"
             )
@@ -220,7 +226,7 @@ class RequestRunnerGUI(ctk.CTk):
         )
         self.random_checkbox.select()
         self.random_checkbox.grid(
-            row=2, column=0, columnspan=6,
+            row=6, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
 
@@ -232,13 +238,13 @@ class RequestRunnerGUI(ctk.CTk):
             command=self._toggle_warp_proxy,
         )
         self.warp_checkbox.grid(
-            row=3, column=0, columnspan=2,
+            row=7, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
 
         ctk.CTkLabel(
             frame, text="WARP proxy type"
-        ).grid(row=3, column=2, padx=8, pady=(0, 10), sticky="e")
+        ).grid(row=8, column=0, padx=8, pady=(0, 4), sticky="w")
 
         self.warp_proxy_type = ctk.CTkOptionMenu(
             frame,
@@ -248,12 +254,12 @@ class RequestRunnerGUI(ctk.CTk):
         )
         self.warp_proxy_type.set("socks5")
         self.warp_proxy_type.grid(
-            row=3, column=3, padx=8, pady=(0, 10), sticky="w"
+            row=9, column=0, padx=8, pady=(0, 10), sticky="ew"
         )
 
         ctk.CTkLabel(
             frame, text="WARP proxy port"
-        ).grid(row=3, column=4, padx=8, pady=(0, 10), sticky="e")
+        ).grid(row=8, column=1, padx=8, pady=(0, 4), sticky="w")
 
         self.warp_proxy_port = ctk.CTkEntry(
             frame,
@@ -261,7 +267,7 @@ class RequestRunnerGUI(ctk.CTk):
             state="disabled",
         )
         self.warp_proxy_port.grid(
-            row=3, column=5, padx=8, pady=(0, 10), sticky="ew"
+            row=9, column=1, padx=8, pady=(0, 10), sticky="ew"
         )
 
     def _toggle_warp_proxy(self):
@@ -271,8 +277,7 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_targets(self):
         outer = ctk.CTkFrame(self, corner_radius=10)
-        outer.grid(row=2, column=0, padx=16, pady=8, sticky="nsew")
-        outer.grid_rowconfigure(1, weight=1)
+        outer.grid(row=1, column=1, padx=(8, 16), pady=8, sticky="nsew")
         outer.grid_columnconfigure(0, weight=1)
 
         header = ctk.CTkFrame(outer, fg_color="transparent")
@@ -293,14 +298,14 @@ class RequestRunnerGUI(ctk.CTk):
         )
         self.add_target_button.grid(row=0, column=1, sticky="e")
 
-        self.targets_scroll = ctk.CTkScrollableFrame(outer)
-        self.targets_scroll.grid(
-            row=1, column=0, padx=8, pady=(0, 8), sticky="nsew"
+        self.targets_container = ctk.CTkFrame(outer, fg_color="transparent")
+        self.targets_container.grid(
+            row=1, column=0, padx=8, pady=(0, 8), sticky="ew"
         )
 
     def _build_controls(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=3, column=0, padx=16, pady=8, sticky="ew")
+        frame.grid(row=2, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
 
         for col in range(3):
             frame.grid_columnconfigure(col, weight=1)
@@ -334,7 +339,7 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_instances(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=4, column=0, padx=16, pady=8, sticky="ew")
+        frame.grid(row=3, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
 
         ctk.CTkLabel(
             frame,
@@ -351,7 +356,10 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_log(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=5, column=0, padx=16, pady=(8, 16), sticky="ew")
+        frame.grid(
+            row=4, column=0, columnspan=2,
+            padx=16, pady=(8, 16), sticky="ew"
+        )
         frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -369,7 +377,7 @@ class RequestRunnerGUI(ctk.CTk):
 
     def add_target(self):
         row = TargetRow(
-            self.targets_scroll,
+            self.targets_container,
             len(self.target_rows) + 1,
             self.remove_target,
         )
