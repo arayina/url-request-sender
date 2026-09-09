@@ -7,6 +7,8 @@ A modern, desktop-based GUI tool built with **Python**, **CustomTkinter**, and *
 ## Features
 
 - **Modern GUI with Theme Switching:** Clean CustomTkinter interface with native Light and Dark mode support.
+- **Colored Execution Log:** Log lines are colored by outcome in the GUI — green for successful requests, red for failures, amber for warnings/stops — and each instance's status line is color-coded (blue=running, green=completed, red=failed, yellow=stopped).
+- **Session Persistence & Crash Recovery:** Progress is checkpointed to `data/session.json` after every request. If the app is interrupted (power loss, crash, force-close), relaunching detects the interrupted run and offers **Resume** — only the remaining requests are executed, and prior results are kept in the final statistics. GUI settings and targets are also restored on every launch.
 - **Configurable Dwell Times:** Keep target pages open headlessly for a specified duration in seconds or minutes.
 - **Batch / Loop Requests ($N$ Requests):** Run consecutive automated visits with isolated browser contexts to prevent memory leaks and state carryover.
 - **Safe Cancellation:** Dedicated **Stop** button with interruptible sleep cycles for instant aborts during long runs.
@@ -135,6 +137,16 @@ The application does not install, start, stop, or configure WARP. It only connec
 - **Resource Usage:** Headless browser automation consumes significantly more RAM (~100–300 MB per active process) than lightweight HTTP client libraries (`requests`, `httpx`).
 - **Main Document Status:** The HTTP status code logged reflects the top-level document response. Subresource failures (e.g., 404 images or blocked third-party analytics) do not alter the main document status.
 - **Per-request failures:** A failed request is recorded in the final statistics, but does not stop the remaining requests in the same run.
+
+---
+
+## Crash Recovery & Session Persistence
+
+The app checkpoints its state to `data/session.json` (atomic writes — a power cut mid-write cannot corrupt it) after every completed request:
+
+- **Interrupted run** (crash, power loss, force-close): on relaunch, the GUI shows a summary (`instance-1 | https://example.com | 7/10 requests`) and asks **Resume or Discard**. The CLI (`python main.py`) prompts the same way. Resuming executes only the remaining requests and merges prior results into the final statistics.
+- **Clean restart:** your settings, targets, and WARP configuration are restored automatically on every launch.
+- **Stopped runs** are persisted with terminal statuses — no resume prompt, just config restore.
 
 ---
 

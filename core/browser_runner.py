@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Callable
 
 from playwright.sync_api import (
     sync_playwright,
@@ -189,11 +190,14 @@ class BrowserRunner:
 
         proxy: ProxyConfig | None = None,
         stop_event: threading.Event | None = None,
+
+        resume_results: list | None = None,
+        on_result: Callable | None = None,
     ):
         if not self.find_local_chromium_executable():
             self.install_browser()
 
-        results = []
+        results = list(resume_results or [])
         self.results = results
 
         attempted_requests = 0
@@ -300,6 +304,9 @@ class BrowserRunner:
                         results.append(result)
                         attempted_requests += 1
 
+                        if on_result:
+                            on_result()
+
                         # ---------------------------------
                         # Request result
                         # ---------------------------------
@@ -353,6 +360,9 @@ class BrowserRunner:
                         results.append(result)
                         attempted_requests += 1
 
+                        if on_result:
+                            on_result()
+
                         self.logger.error(
                             f"Request "
                             f"{iteration}/{total_requests} "
@@ -381,6 +391,9 @@ class BrowserRunner:
 
                         results.append(result)
                         attempted_requests += 1
+
+                        if on_result:
+                            on_result()
 
                         self.logger.error(
                             f"Request "

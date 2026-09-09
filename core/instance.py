@@ -7,24 +7,48 @@ from core.statistics import RunStatistics
 
 class BrowserInstance:
 
-    def __init__(self, config: InstanceConfig):
+    def __init__(
+        self,
+        config: InstanceConfig,
+        prior_results: list | None = None,
+        original_total_requests: int | None = None,
+    ):
         self.config = config
         self.runner = BrowserRunner(
             instance_name=config.name
         )
 
+        self.prior_results = list(
+            prior_results or []
+        )
+
+        # Total requested across the original
+        # run plus any resumed continuation.
+        self.original_total_requests = (
+            original_total_requests
+            or config.total_requests
+        )
+
         self.status = "idle"
-        self.results = []
+        self.results = list(self.prior_results)
+        self.runner.results = self.results
 
         self.stop_event = threading.Event()
 
+        # Result hook wired by the manager
+        # to checkpoint the session after
+        # every request.
+        self.result_callback = None
+
         # Execution state
-        self.requested = config.total_requests
+        self.requested = self.original_total_requests
         self.executed = 0
         self.successful = 0
         self.failed = 0
         self.remaining = config.total_requests
         self.stopped_at = None
+
+        self._sync_from_results()
 
     def start(self):
         if self.status == "running":
@@ -33,9 +57,10 @@ class BrowserInstance:
             )
 
         self.status = "running"
-        self.results = []
+        self.results = list(self.prior_results)
+        self.runner.results = self.results
 
-        self.requested = self.config.total_requests
+        self.requested = self.original_total_requests
         self.executed = 0
         self.successful = 0
         self.failed = 0
@@ -63,26 +88,37 @@ class BrowserInstance:
 
                 proxy=self.config.proxy,
                 stop_event=self.stop_event,
+
+                resume_results=self.prior_results,
+                on_result=self._on_result,
             )
 
             self._update_execution_state()
 
             if self.stop_event.is_set():
                 self.status = "stopped"
+                self.stopped_at = self.executed
 
             elif self.executed == self.requested:
                 self.status = "completed"
 
-            elif self.failed > 0:
-                self.status = "failed"
-
             else:
                 self.status = "failed"
+
+            # Persist the terminal status so
+            # the session is no longer seen as
+            # interrupted on the next launch.
+            self._on_result()
 
         except Exception:
             self._update_execution_state()
             self.status = "failed"
+            self._on_result()
             raise
+
+    def _on_result(self):
+        if self.result_callback:
+            self.result_callback()
 
     def _update_execution_state(self):
         self.executed = len(self.results)
@@ -104,8 +140,20 @@ class BrowserInstance:
             0,
         )
 
-        if self.failed > 0:
-            self.stopped_at = self.executed
+    def _sync_from_results(self):
+        self.executed = len(self.results)
+
+        self.successful = sum(
+            1
+            for result in self.results
+            if result.get("success") is True
+        )
+
+        self.failed = sum(
+            1
+            for result in self.results
+            if result.get("success") is False
+        )
 
     def stop(self):
         if self.status != "running":
@@ -119,7 +167,7 @@ class BrowserInstance:
                 f"Instance '{self.config.name}' is already running."
             )
 
-        self.results = []
+        self.results = list(self.prior_results)
         self.stop_event.clear()
 
         self.start()

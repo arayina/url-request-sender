@@ -1,4 +1,4 @@
-
+import re
 import threading
 
 import customtkinter as ctk
@@ -7,6 +7,29 @@ from pathlib import Path
 
 from core.manager import InstanceManager
 from core.models import ProxyConfig, RunConfig, TargetConfig
+from core.session import SessionStore
+
+
+# Log line colors (dark theme)
+LOG_TAG_COLORS = {
+    "success": "#7CB342",
+    "error": "#E5484D",
+    "warning": "#E0A82E",
+    "header": "#8A8A8A",
+}
+
+# Instance status colors
+STATUS_COLORS = {
+    "running": "#4A9EDE",
+    "completed": "#7CB342",
+    "failed": "#E5484D",
+    "stopped": "#E0A82E",
+    "idle": "#9E9E9E",
+}
+
+LOG_LEVEL_PATTERN = re.compile(
+    r"^\[.*?\] \[.*?\] (INFO|WARNING|ERROR): "
+)
 
 
 class TargetRow:
@@ -154,6 +177,8 @@ class RequestRunnerGUI(ctk.CTk):
         self.running = False
         self.monitor_job = None
 
+        self.session_store = SessionStore()
+
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=2)
 
@@ -166,6 +191,8 @@ class RequestRunnerGUI(ctk.CTk):
 
         self.add_target()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self._restore_session()
 
     def _build_header(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
@@ -396,19 +423,65 @@ class RequestRunnerGUI(ctk.CTk):
     def _build_instances(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
         frame.grid(row=3, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
+        frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
             frame,
             text="Instances",
             font=ctk.CTkFont(size=16, weight="bold"),
-        ).pack(anchor="w", padx=12, pady=(10, 6))
+        ).grid(row=0, column=0, padx=12, pady=(10, 6), sticky="w")
 
-        self.instances_label = ctk.CTkLabel(
-            frame,
+        self.instances_container = ctk.CTkFrame(
+            frame, fg_color="transparent"
+        )
+        self.instances_container.grid(
+            row=1, column=0, padx=12, pady=(0, 10), sticky="ew"
+        )
+        self.instances_container.grid_columnconfigure(
+            0, weight=1
+        )
+
+        self.instance_labels: dict[str, ctk.CTkLabel] = {}
+
+        self.placeholder_label = ctk.CTkLabel(
+            self.instances_container,
             text="No instances created.",
             justify="left",
+            text_color=STATUS_COLORS["idle"],
         )
-        self.instances_label.pack(anchor="w", padx=12, pady=(0, 10))
+        self.placeholder_label.grid(
+            row=0, column=0, padx=4, pady=2, sticky="w"
+        )
+
+    def _update_instance_labels(self, lines_by_status):
+        """Rebuild the per-instance status lines,
+        each colored by its status."""
+
+        for label in self.instance_labels.values():
+            label.destroy()
+
+        self.instance_labels.clear()
+
+        if not lines_by_status:
+            self.placeholder_label.grid()
+            return
+
+        self.placeholder_label.grid_forget()
+
+        for row, (name, text, status) in enumerate(lines_by_status):
+            label = ctk.CTkLabel(
+                self.instances_container,
+                text=text,
+                justify="left",
+                text_color=STATUS_COLORS.get(
+                    status, STATUS_COLORS["idle"]
+                ),
+            )
+            label.grid(
+                row=row, column=0,
+                padx=4, pady=2, sticky="w"
+            )
+            self.instance_labels[name] = label
 
     def _build_log(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
@@ -430,6 +503,34 @@ class RequestRunnerGUI(ctk.CTk):
         self.log_box.grid(
             row=1, column=0, padx=12, pady=(0, 12), sticky="ew"
         )
+
+        # Color tags for log lines
+        for tag, color in LOG_TAG_COLORS.items():
+            self.log_box.tag_config(tag, foreground=color)
+
+    @staticmethod
+    def _tag_for_line(line: str) -> str | None:
+        if line.startswith("===== "):
+            return "header"
+
+        match = LOG_LEVEL_PATTERN.match(line)
+
+        if match is None:
+            return None
+
+        level = match.group(1)
+
+        if level == "ERROR":
+            return "error"
+
+        if level == "WARNING":
+            return "warning"
+
+        # Successful request completion lines
+        if "completed → status=" in line:
+            return "success"
+
+        return None
 
     def add_target(self):
         row = TargetRow(
@@ -504,6 +605,312 @@ class RequestRunnerGUI(ctk.CTk):
             port=port,
         )
 
+    def _restore_session(self):
+        """Load the persisted session on startup:
+        restore the GUI config, and offer to
+        resume an interrupted run."""
+
+        state = self.session_store.load()
+
+        if state is None:
+            return
+
+        if SessionStore.is_interrupted(state):
+            summary = self._session_summary(state)
+
+            resume = messagebox.askyesno(
+                "Interrupted run found",
+                f"An interrupted run was found:\n\n"
+                f"{summary}\n\n"
+                f"Resume the remaining requests?",
+            )
+
+            if resume:
+                self._apply_session(state)
+                self._resume_session(state)
+                return
+
+            self.session_store.clear()
+
+        self._apply_session(state)
+
+    @staticmethod
+    def _session_summary(state: dict) -> str:
+        lines = []
+
+        for instance in state.get(
+            "instances"
+        ) or []:
+            results = instance.get(
+                "results"
+            ) or []
+
+            original_totals = (
+                state.get("run") or {}
+            ).get("original_totals") or {}
+
+            total = original_totals.get(
+                instance["name"]
+            ) or len(results)
+
+            lines.append(
+                f"{instance['name']}"
+                f" | {instance.get('url', '?')}"
+                f" | {len(results)}/{total} requests"
+            )
+
+        return "\n".join(lines)
+
+    def _apply_session(self, state: dict):
+        """Restore settings fields and target
+        rows from a persisted session."""
+
+        run = state.get("run") or {}
+
+        run_config = run.get("run_config")
+
+        if run_config:
+            try:
+                self.settings_entries[
+                    0
+                ].delete(0, "end")
+                self.settings_entries[
+                    0
+                ].insert(
+                    0,
+                    str(
+                        run_config[
+                            "total_requests"
+                        ]
+                    ),
+                )
+
+                defaults = [
+                    "3", "8", "2", "5", "30",
+                ]
+
+                wait_values = [
+                    run_config.get(
+                        "page_wait_min"
+                    ),
+                    run_config.get(
+                        "page_wait_max"
+                    ),
+                    run_config.get(
+                        "request_wait_min"
+                    ),
+                    run_config.get(
+                        "request_wait_max"
+                    ),
+                    run_config.get(
+                        "page_timeout_seconds"
+                    ),
+                ]
+
+                for entry, value, default in zip(
+                    self.settings_entries[1:],
+                    wait_values,
+                    defaults,
+                ):
+                    entry.delete(0, "end")
+                    entry.insert(
+                        0,
+                        str(
+                            value
+                            if value is not None
+                            else default
+                        ),
+                    )
+
+                random_wait = run_config.get(
+                    "random_page_wait"
+                )
+
+                if random_wait is None:
+                    random_wait = True
+
+                if random_wait:
+                    self.random_checkbox.select()
+                else:
+                    self.random_checkbox.deselect()
+
+                self._layout_settings_fields()
+
+            except (KeyError, TypeError):
+                pass
+
+        warp = run.get("warp")
+
+        if warp and warp.get("enabled"):
+            self.warp_enabled.set(True)
+
+            self.warp_proxy_type.set(
+                warp.get("type", "socks5")
+            )
+
+            self.warp_proxy_port.delete(
+                0,
+                "end",
+            )
+            self.warp_proxy_port.insert(
+                0,
+                str(warp.get("port", "")),
+            )
+
+            self._toggle_warp_proxy()
+
+        targets = run.get("targets") or []
+
+        if targets:
+            for row in list(
+                self.target_rows
+            ):
+                row.destroy()
+
+            self.target_rows = []
+
+            for target in targets:
+                self._add_target_row(
+                    target
+                )
+
+    def _add_target_row(self, target: dict):
+        """Append a target row pre-populated
+        from a persisted target dict."""
+
+        self.add_target()
+
+        row = self.target_rows[-1]
+
+        url = target.get("url", "")
+
+        if url:
+            row.url_entry.delete(0, "end")
+            row.url_entry.insert(0, url)
+
+        proxy = target.get("proxy")
+
+        if proxy:
+            row.proxy_enabled.set(True)
+
+            row.proxy_type.set(
+                proxy.get(
+                    "type", "socks5"
+                )
+            )
+
+            row.proxy_host.delete(0, "end")
+            row.proxy_host.insert(
+                0,
+                proxy.get("host", ""),
+            )
+
+            row.proxy_port.delete(0, "end")
+            row.proxy_port.insert(
+                0,
+                str(proxy.get("port", "")),
+            )
+
+            if proxy.get("username"):
+                row.proxy_username.delete(
+                    0,
+                    "end",
+                )
+                row.proxy_username.insert(
+                    0,
+                    proxy["username"],
+                )
+
+            if proxy.get("password"):
+                row.proxy_password.delete(
+                    0,
+                    "end",
+                )
+                row.proxy_password.insert(
+                    0,
+                    proxy["password"],
+                )
+
+            row._toggle_proxy()
+
+    def _resume_session(self, state: dict):
+        """Rebuild the interrupted run and
+        start only the remaining requests."""
+
+        try:
+            self.manager = (
+                InstanceManager.resume(
+                    state,
+                    max_workers=max(
+                        1,
+                        len(
+                            state.get(
+                                "instances"
+                            )
+                            or []
+                        ),
+                    ),
+                    session_store=(
+                        self.session_store
+                    ),
+                )
+            )
+        except Exception as error:
+            messagebox.showerror(
+                "Resume failed",
+                f"Could not resume the session: {error}",
+            )
+
+            self.session_store.clear()
+            return
+
+        instances = (
+            self.manager.list_instances()
+        )
+
+        if not instances:
+            messagebox.showinfo(
+                "Resume",
+                "Nothing left to resume.",
+            )
+
+            self.session_store.clear()
+            return
+
+        self.running = True
+        self.start_button.configure(
+            state="disabled"
+        )
+        self.stop_button.configure(
+            state="normal"
+        )
+        self.add_target_button.configure(
+            state="disabled"
+        )
+
+        for row in self.target_rows:
+            row.remove_button.configure(
+                state="disabled"
+            )
+
+        # Keep the old log content on
+        # resume: only fresh runs clear it.
+        self.log(
+            f"Resumed {len(instances)} "
+            f"instance(s) with remaining "
+            f"requests."
+        )
+
+        try:
+            self.manager.start_all()
+            self.log(
+                "Remaining requests started."
+            )
+        except Exception as error:
+            self.log(f"Resume error: {error}")
+
+        self._schedule_monitor()
+
     def start_all(self):
         if self.running:
             return
@@ -525,8 +932,19 @@ class RequestRunnerGUI(ctk.CTk):
                     for target in targets
                 ]
 
+            warp_info = None
+
+            if warp_proxy is not None:
+                warp_info = {
+                    "enabled": True,
+                    "type": warp_proxy.type,
+                    "port": warp_proxy.port,
+                }
+
             self.manager = InstanceManager(
-                max_workers=max(1, len(targets))
+                max_workers=max(1, len(targets)),
+                session_store=self.session_store,
+                warp=warp_info,
             )
             instances = self.manager.create_from_targets(
                 targets=targets,
@@ -601,7 +1019,7 @@ class RequestRunnerGUI(ctk.CTk):
             return
 
         instances = self.manager.list_instances()
-        lines = []
+        lines_by_status = []
         all_finished = True
 
         for instance in instances:
@@ -625,10 +1043,10 @@ class RequestRunnerGUI(ctk.CTk):
                 if result.get("success") is False
             )
 
-            requested = instance.config.total_requests
+            requested = instance.original_total_requests
             remaining = max(requested - executed, 0)
 
-            lines.append(
+            text = (
                 f"{instance.config.name}"
                 f" | {instance.status.upper()}"
                 f" | {executed}/{requested}"
@@ -637,16 +1055,26 @@ class RequestRunnerGUI(ctk.CTk):
                 f" | remaining={remaining}"
             )
 
+            lines_by_status.append(
+                (instance.config.name, text, instance.status)
+            )
+
             if instance.status == "running":
                 all_finished = False
 
-        self.instances_label.configure(
-            text="\n".join(lines) if lines else "No instances created."
-        )
+        self._update_instance_labels(lines_by_status)
 
         self.refresh_logs()
 
         if all_finished:
+            # Persist the terminal statuses so
+            # the next launch restores settings
+            # instead of offering resume.
+            try:
+                self.manager.save_session()
+            except Exception:
+                pass
+
             self._execution_finished()
             return
 
@@ -688,24 +1116,26 @@ class RequestRunnerGUI(ctk.CTk):
 
                 if content:
                     all_logs.append(
-                        f"===== {log_file.name} =====\n"
-                        f"{content}"
+                        f"===== {log_file.name} ====="
+                    )
+                    all_logs.extend(
+                        content.splitlines()
                     )
 
             except OSError as error:
                 all_logs.append(
-                    f"===== {log_file.name} =====\n"
+                    f"===== {log_file.name} ====="
+                )
+                all_logs.append(
                     f"Error reading log: {error}"
                 )
 
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
 
-        if all_logs:
-            self.log_box.insert(
-                "1.0",
-                "\n\n".join(all_logs)
-            )
+        for line in all_logs:
+            tag = self._tag_for_line(line)
+            self.log_box.insert("end", line + "\n", tag)
 
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
@@ -720,7 +1150,9 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _append_log(self, message):
         self.log_box.configure(state="normal")
-        self.log_box.insert("end", message + "\n")
+        self.log_box.insert(
+            "end", message + "\n", self._tag_for_line(message)
+        )
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
 

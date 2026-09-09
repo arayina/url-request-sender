@@ -4,6 +4,7 @@ from core.models import (
     RunConfig,
     TargetConfig,
 )
+from core.session import SessionStore
 
 
 def print_menu():
@@ -24,8 +25,59 @@ def print_menu():
 
 
 def create_manager() -> InstanceManager:
+    session_store = SessionStore()
+
+    state = session_store.load()
+
+    if state is not None and SessionStore.is_interrupted(state):
+        print("\nInterrupted run found:")
+
+        for instance in state.get("instances") or []:
+            results = instance.get("results") or []
+
+            original_totals = (state.get("run") or {}).get("original_totals") or {}
+
+            total = original_totals.get(instance["name"]) or len(results)
+
+            print(
+                f"- {instance['name']}"
+                f" | {instance.get('url', '?')}"
+                f" | {len(results)}/{total} requests"
+            )
+
+        answer = input(
+            "Resume the remaining requests? (y/n): "
+        ).strip().lower()
+
+        if answer == "y":
+            try:
+                manager = InstanceManager.resume(
+                    state,
+                    max_workers=3,
+                    session_store=session_store,
+                )
+
+                instances = manager.list_instances()
+
+                if instances:
+                    print(
+                        f"\nResumed {len(instances)} instance(s)."
+                    )
+
+                    manager.start_all()
+
+                    return manager
+
+            except Exception as error:
+                print(
+                    f"\nResume failed: {error}"
+                )
+
+        session_store.clear()
+
     return InstanceManager(
-        max_workers=3
+        max_workers=3,
+        session_store=session_store,
     )
 
 
