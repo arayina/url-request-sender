@@ -19,44 +19,111 @@ from core.statistics import RunStatistics
 # Scroll script: tries the window first;
 # many sites (SPAs) disable body scrolling
 # and scroll an inner container instead, so
-# if the window did not move, the largest
+# if the window cannot scroll, the largest
 # scrollable element takes over.
 #
+# Window scrollability is decided
+# geometrically (document taller than the
+# viewport, not at its bottom) and the jump
+# uses behavior 'instant': comparing scrollY
+# before/after scrollBy breaks on pages with
+# scroll-behavior: smooth, where the position
+# changes asynchronously.
+#
+# The element scan pierces shadow DOM:
+# component sites (YouTube and friends) keep
+# their scroll containers inside shadow roots,
+# invisible to a plain document query.
+#
 # Returns "window", "element", or null when
-# the page has nothing scrollable.
+# the page has nothing scrollable (yet).
 SCROLL_SCRIPT = """(dy) => {
-    const before = window.scrollY;
-    window.scrollBy(0, dy);
-    if (window.scrollY !== before) {
-        return 'window';
+    const scroller =
+        document.scrollingElement
+        || document.documentElement;
+
+    if (
+        scroller.scrollHeight
+            > scroller.clientHeight + 1
+        && scroller.scrollTop
+            + scroller.clientHeight
+            < scroller.scrollHeight - 1
+    ) {
+        const before = scroller.scrollTop;
+
+        scroller.scrollTo({
+            top: scroller.scrollTop + dy,
+            behavior: 'instant',
+        });
+
+        if (scroller.scrollTop !== before) {
+            return 'window';
+        }
     }
 
     let target = null;
     let maxRoom = 0;
 
-    for (const el of document.querySelectorAll('*')) {
-        const style = window.getComputedStyle(el);
-        const overflowY = style.overflowY;
+    const scan = (root) => {
+        let nodes;
 
-        if (overflowY !== 'auto' && overflowY !== 'scroll') {
-            continue;
+        try {
+            nodes = root.querySelectorAll('*');
+        } catch (error) {
+            return;
         }
 
-        const room = el.scrollHeight - el.clientHeight - el.scrollTop;
+        for (const el of nodes) {
+            try {
+                const overflowY =
+                    window.getComputedStyle(el).overflowY;
 
-        if (room > maxRoom) {
-            maxRoom = room;
-            target = el;
+                if (
+                    overflowY === 'auto'
+                    || overflowY === 'scroll'
+                ) {
+                    const room =
+                        el.scrollHeight
+                        - el.clientHeight
+                        - el.scrollTop;
+
+                    if (room > maxRoom) {
+                        maxRoom = room;
+                        target = el;
+                    }
+                }
+            } catch (error) {
+                // Elements can be in a half-built
+                // state while the page loads; a
+                // style query on them can throw.
+            }
+
+            if (el.shadowRoot) {
+                scan(el.shadowRoot);
+            }
         }
-    }
+    };
+
+    scan(document);
 
     if (target) {
-        target.scrollTop += dy;
+        target.scrollTo({
+            top: target.scrollTop + dy,
+            behavior: 'instant',
+        });
         return 'element';
     }
 
     return null;
 }"""
+
+# While a page has nothing scrollable yet it
+# is almost certainly still rendering (the
+# request only waits for domcontentloaded),
+# so re-check far more often than the normal
+# human-paced scroll interval to catch the
+# moment content appears.
+SCROLL_RETRY_SECONDS = 0.25
 
 
 class BrowserRunner:
@@ -646,6 +713,15 @@ class BrowserRunner:
         deadline is fixed up front and each wait
         is capped to the time left.
 
+        Direct scrollTop control is primary (it
+        is verifiable and works even where input
+        events cannot, e.g. chrome-headless-shell);
+        a real wheel event at the viewport center
+        is the fallback for scrollers the script
+        cannot see — iframes and closed shadow
+        trees — because a wheel scrolls whatever
+        sits under the cursor.
+
         Returns True when the stop event was set
         during the wait, False otherwise. Scroll
         errors are logged and never propagate:
@@ -656,6 +732,15 @@ class BrowserRunner:
             time.monotonic()
             + page_wait_seconds
         )
+
+        # The request only waits for
+        # domcontentloaded, so SPA content often
+        # renders after the first scroll attempt
+        # and the page reports nothing scrollable
+        # yet. That is not permanent: re-check
+        # quickly and log the deferral only once.
+        warned_no_scroll = False
+        last_wheel_at = 0.0
 
         while True:
 
@@ -672,12 +757,6 @@ class BrowserRunner:
             if remaining <= 0:
                 return False
 
-            # window.scrollBy instead of
-            # mouse.wheel: wheel events do
-            # not actually scroll in
-            # chrome-headless-shell (no
-            # real input pipeline), while
-            # scrollBy works everywhere.
             try:
                 scroll_target = page.evaluate(
                     SCROLL_SCRIPT,
@@ -702,27 +781,46 @@ class BrowserRunner:
                 )
 
             if scroll_target is None:
-                # Nothing on the page can scroll
-                # (yet): stop trying and wait out
-                # the page wait quietly.
-                self.logger.warning(
-                    "Scrolling skipped → "
-                    "no scrollable content on page | "
-                    "continuing page wait"
+                # Nothing scrollable yet: the page
+                # may still be rendering. Re-check
+                # soon rather than giving up, and
+                # fall back to a real wheel event —
+                # paced like a normal scroll, not
+                # like the fast re-check — for
+                # scrollers the script cannot see.
+                if not warned_no_scroll:
+                    self.logger.info(
+                        "Scrolling deferred → "
+                        "no scrollable content yet | "
+                        "retrying during page wait"
+                    )
+                    warned_no_scroll = True
+
+                if (
+                    time.monotonic() - last_wheel_at
+                    >= scroll_interval
+                ):
+                    self._wheel_fallback(
+                        page,
+                        scroll_amount,
+                    )
+
+                    last_wheel_at = time.monotonic()
+
+                pause = min(
+                    scroll_interval,
+                    SCROLL_RETRY_SECONDS,
+                    deadline - time.monotonic(),
                 )
 
-                return self._wait_remaining(
-                    deadline,
-                    stop_event,
+            else:
+                # Interruptible pause between real
+                # scrolls, never longer than the
+                # time left in the page wait.
+                pause = min(
+                    scroll_interval,
+                    deadline - time.monotonic(),
                 )
-
-            # Interruptible pause between scrolls,
-            # never longer than the time left in
-            # the page wait window.
-            pause = min(
-                scroll_interval,
-                deadline - time.monotonic(),
-            )
 
             if pause > 0:
 
@@ -733,6 +831,36 @@ class BrowserRunner:
 
                 else:
                     time.sleep(pause)
+
+    def _wheel_fallback(
+        self,
+        page,
+        scroll_amount: float,
+    ):
+        """Send a real wheel event at the
+        viewport center. Best effort: failures
+        (or a wheel that scrolls nothing) are
+        silently ignored — the next script
+        attempt follows right after."""
+
+        try:
+            viewport = (
+                page.viewport_size
+                or {}
+            )
+
+            page.mouse.move(
+                viewport.get("width", 400) / 2,
+                viewport.get("height", 300) / 2,
+            )
+
+            page.mouse.wheel(0, scroll_amount)
+
+        except Exception:
+            # Headless shells without a real
+            # input pipeline, or a page already
+            # closing: nothing to do.
+            pass
 
     def _wait_remaining(
         self,
