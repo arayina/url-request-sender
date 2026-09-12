@@ -16,6 +16,49 @@ from core.models import ProxyConfig
 from core.statistics import RunStatistics
 
 
+# Scroll script: tries the window first;
+# many sites (SPAs) disable body scrolling
+# and scroll an inner container instead, so
+# if the window did not move, the largest
+# scrollable element takes over.
+#
+# Returns "window", "element", or null when
+# the page has nothing scrollable.
+SCROLL_SCRIPT = """(dy) => {
+    const before = window.scrollY;
+    window.scrollBy(0, dy);
+    if (window.scrollY !== before) {
+        return 'window';
+    }
+
+    let target = null;
+    let maxRoom = 0;
+
+    for (const el of document.querySelectorAll('*')) {
+        const style = window.getComputedStyle(el);
+        const overflowY = style.overflowY;
+
+        if (overflowY !== 'auto' && overflowY !== 'scroll') {
+            continue;
+        }
+
+        const room = el.scrollHeight - el.clientHeight - el.scrollTop;
+
+        if (room > maxRoom) {
+            maxRoom = room;
+            target = el;
+        }
+    }
+
+    if (target) {
+        target.scrollTop += dy;
+        return 'element';
+    }
+
+    return null;
+}"""
+
+
 class BrowserRunner:
 
     def __init__(self, instance_name: str):
@@ -629,9 +672,15 @@ class BrowserRunner:
             if remaining <= 0:
                 return False
 
+            # window.scrollBy instead of
+            # mouse.wheel: wheel events do
+            # not actually scroll in
+            # chrome-headless-shell (no
+            # real input pipeline), while
+            # scrollBy works everywhere.
             try:
-                page.mouse.wheel(
-                    0,
+                scroll_target = page.evaluate(
+                    SCROLL_SCRIPT,
                     scroll_amount,
                 )
 
@@ -647,14 +696,25 @@ class BrowserRunner:
                     f"page wait without scrolling"
                 )
 
-                if stop_event:
-                    return stop_event.wait(
-                        remaining
-                    )
+                return self._wait_remaining(
+                    deadline,
+                    stop_event,
+                )
 
-                time.sleep(remaining)
+            if scroll_target is None:
+                # Nothing on the page can scroll
+                # (yet): stop trying and wait out
+                # the page wait quietly.
+                self.logger.warning(
+                    "Scrolling skipped → "
+                    "no scrollable content on page | "
+                    "continuing page wait"
+                )
 
-                return False
+                return self._wait_remaining(
+                    deadline,
+                    stop_event,
+                )
 
             # Interruptible pause between scrolls,
             # never longer than the time left in
@@ -673,6 +733,29 @@ class BrowserRunner:
 
                 else:
                     time.sleep(pause)
+
+    def _wait_remaining(
+        self,
+        deadline: float,
+        stop_event: threading.Event | None,
+    ) -> bool:
+        """Wait out whatever is left of the
+        page wait after scrolling stops, still
+        interruptible by the stop event."""
+
+        remaining = (
+            deadline - time.monotonic()
+        )
+
+        if remaining <= 0:
+            return False
+
+        if stop_event:
+            return stop_event.wait(remaining)
+
+        time.sleep(remaining)
+
+        return False
 
     def get_statistics(self):
         return RunStatistics.calculate(

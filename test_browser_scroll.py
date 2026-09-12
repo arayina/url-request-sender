@@ -19,24 +19,13 @@ from core.factory import InstanceFactory
 from core.session import SessionStore
 
 
-class FakeMouse:
-    def __init__(self, page):
-        self.page = page
-        self.wheel_calls = []
-
-    def wheel(self, x, y):
-        if self.page.fail_wheel:
-            raise RuntimeError("page is closing")
-
-        self.wheel_calls.append((x, y))
-
-
 class FakePage:
-    def __init__(self, context, fail_wheel=False):
+    def __init__(self, context, fail_scroll=False, scroll_result="window"):
         self.context = context
         self.url = "https://example.com"
-        self.fail_wheel = fail_wheel
-        self.mouse = FakeMouse(self)
+        self.fail_scroll = fail_scroll
+        self.scroll_result = scroll_result
+        self.scroll_calls = []
 
     def goto(self, url, timeout=None, wait_until=None):
         return mock.Mock(status=200, status_text="OK")
@@ -44,10 +33,24 @@ class FakePage:
     def title(self):
         return "Example"
 
+    def evaluate(self, expression, arg=None):
+        if self.fail_scroll:
+            raise RuntimeError("page is closing")
+
+        # Mirrors SCROLL_SCRIPT: each call
+        # scrolls dy and reports what moved.
+        self.scroll_calls.append(arg)
+
+        return self.scroll_result
+
 
 class FakeContext:
-    def __init__(self, fail_wheel=False):
-        self.page = FakePage(self, fail_wheel=fail_wheel)
+    def __init__(self, fail_scroll=False, scroll_result="window"):
+        self.page = FakePage(
+            self,
+            fail_scroll=fail_scroll,
+            scroll_result=scroll_result,
+        )
         self.created_at = time.perf_counter()
         self.closed = False
         self.closed_at = None
@@ -61,13 +64,17 @@ class FakeContext:
 
 
 class FakeBrowser:
-    def __init__(self, fail_wheel=False):
-        self.fail_wheel = fail_wheel
+    def __init__(self, fail_scroll=False, scroll_result="window"):
+        self.fail_scroll = fail_scroll
+        self.scroll_result = scroll_result
         self.contexts = []
         self.closed = False
 
     def new_context(self):
-        context = FakeContext(fail_wheel=self.fail_wheel)
+        context = FakeContext(
+            fail_scroll=self.fail_scroll,
+            scroll_result=self.scroll_result,
+        )
         self.contexts.append(context)
         return context
 
@@ -95,12 +102,16 @@ def run_runner(
     scroll_amount=500,
     scroll_interval=0.2,
     stop_event=None,
-    fail_wheel=False,
+    fail_scroll=False,
+    scroll_result="window",
 ):
     """Invoke BrowserRunner.run with a fake
     browser; returns (results, browser, elapsed)."""
 
-    browser = FakeBrowser(fail_wheel=fail_wheel)
+    browser = FakeBrowser(
+        fail_scroll=fail_scroll,
+        scroll_result=scroll_result,
+    )
 
     with mock.patch.object(
         BrowserRunner,
@@ -151,10 +162,10 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
 
     def setUp(self):
         self.runner = BrowserRunner("test-scroll")
-        self.wheel_calls = lambda browser: [
+        self.scroll_calls = lambda browser: [
             call
             for context in browser.contexts
-            for call in context.page.mouse.wheel_calls
+            for call in context.page.scroll_calls
         ]
 
     # ---------------------------------
@@ -169,7 +180,7 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
             scroll_interval=0.2,
         )
 
-        calls = self.wheel_calls(browser)
+        calls = self.scroll_calls(browser)
 
         self.assertEqual(len(results), 2)
         self.assertGreaterEqual(
@@ -178,9 +189,8 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
             f"expected several scrolls, got {calls}",
         )
 
-        for x, y in calls:
-            self.assertEqual(x, 0)
-            self.assertEqual(y, 500)
+        for dy in calls:
+            self.assertEqual(dy, 500)
 
         # Scrolling happens on the page of the
         # request that just completed (the
@@ -188,7 +198,7 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
         scrolling_contexts = [
             context
             for context in browser.contexts
-            if context.page.mouse.wheel_calls
+            if context.page.scroll_calls
         ]
 
         self.assertEqual(len(scrolling_contexts), 1)
@@ -250,7 +260,7 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
 
         self.assertEqual(len(results), 2)
         self.assertEqual(
-            self.wheel_calls(browser),
+            self.scroll_calls(browser),
             [],
         )
 
@@ -299,7 +309,7 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
 
         self.assertEqual(len(results), 2)
         self.assertGreaterEqual(
-            len(self.wheel_calls(browser)),
+            len(self.scroll_calls(browser)),
             2,
         )
         self.assertGreaterEqual(elapsed, 0.45)
@@ -366,7 +376,7 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
             total_requests=2,
             page_wait_min=1.0,
             scroll_interval=0.2,
-            fail_wheel=True,
+            fail_scroll=True,
         )
 
         self.assertEqual(len(results), 2)
@@ -377,6 +387,66 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
 
         # The page wait still runs out fully
         # after the scroll failure.
+        self.assertGreaterEqual(elapsed, 0.95)
+        self.assertLess(elapsed, 1.5)
+
+        for context in browser.contexts:
+            self.assertTrue(context.closed)
+
+    # ---------------------------------
+    # 6b. Inner-element scrolling
+    # ---------------------------------
+
+    def test_inner_element_scroll_keeps_scrolling(self):
+        """SPA-style pages report 'element' when
+        an inner container, not the window, is
+        what scrolls: scrolling must continue."""
+
+        results, browser, _ = run_runner(
+            self.runner,
+            total_requests=2,
+            page_wait_min=1.0,
+            scroll_interval=0.2,
+            scroll_result="element",
+        )
+
+        self.assertEqual(len(results), 2)
+
+        # Multiple scrolls: an inner container
+        # scrolling does not stop the loop.
+        self.assertGreaterEqual(
+            len(self.scroll_calls(browser)),
+            3,
+        )
+
+    # ---------------------------------
+    # 6c. Nothing scrollable
+    # ---------------------------------
+
+    def test_unscrollable_page_waits_quietly(self):
+        """A page with nothing scrollable: one
+        scroll attempt, a warning logged, and
+        the page wait still runs out fully."""
+
+        results, browser, elapsed = run_runner(
+            self.runner,
+            total_requests=2,
+            page_wait_min=1.0,
+            scroll_result=None,
+        )
+
+        self.assertEqual(len(results), 2)
+
+        for result in results:
+            self.assertTrue(result["success"])
+
+        # Exactly one attempt, then it gives up.
+        self.assertEqual(
+            len(self.scroll_calls(browser)),
+            1,
+        )
+
+        # The full page wait still elapses.
         self.assertGreaterEqual(elapsed, 0.95)
         self.assertLess(elapsed, 1.5)
 
