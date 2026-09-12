@@ -131,7 +131,7 @@ class BrowserRunner:
         )
 
         launch_options = {
-            "headless": True,
+            "headless": False,
         }
 
         if proxy is not None:
@@ -187,6 +187,10 @@ class BrowserRunner:
 
         random_page_wait: bool,
         random_request_wait: bool,
+
+        scroll_enabled: bool = False,
+        scroll_amount: float = 500.0,
+        scroll_interval: float = 1.0,
 
         proxy: ProxyConfig | None = None,
         stop_event: threading.Event | None = None,
@@ -249,6 +253,25 @@ class BrowserRunner:
 
                     context = browser.new_context()
                     page = context.new_page()
+
+                    # Page wait duration for this
+                    # iteration, computed up front so
+                    # the page can be kept open for
+                    # scrolling inside the wait.
+                    page_wait_seconds = (
+                        random.uniform(
+                            page_wait_min,
+                            page_wait_max,
+                        )
+                        if random_page_wait
+                        else page_wait_min
+                    )
+
+                    scroll_during_wait = (
+                        scroll_enabled
+                        and page_wait_seconds > 0
+                        and iteration < total_requests
+                    )
 
                     request_started_at = (
                         time.perf_counter()
@@ -405,7 +428,12 @@ class BrowserRunner:
 
                     finally:
 
-                        context.close()
+                        if not scroll_during_wait:
+                            # Scrolling needs the
+                            # page open during the
+                            # page wait; otherwise
+                            # close it right away.
+                            context.close()
 
                     # ---------------------------------
                     # All requests completed
@@ -424,15 +452,6 @@ class BrowserRunner:
                     # Page wait
                     # ---------------------------------
 
-                    page_wait_seconds = (
-                        random.uniform(
-                            page_wait_min,
-                            page_wait_max,
-                        )
-                        if random_page_wait
-                        else page_wait_min
-                    )
-
                     if page_wait_seconds > 0:
 
                         self.logger.info(
@@ -440,28 +459,43 @@ class BrowserRunner:
                             f"{page_wait_seconds:.3f}s"
                         )
 
-                        if stop_event:
+                        if scroll_during_wait:
+
+                            stopped = self.scroll_during_page_wait(
+                                page,
+                                page_wait_seconds,
+                                scroll_amount,
+                                scroll_interval,
+                                stop_event,
+                            )
+
+                        elif stop_event:
 
                             stopped = stop_event.wait(
                                 page_wait_seconds
                             )
-
-                            if stopped:
-
-                                self.logger.warning(
-                                    f"Execution stopped "
-                                    f"after request "
-                                    f"{iteration}/"
-                                    f"{total_requests}"
-                                )
-
-                                break
 
                         else:
 
                             time.sleep(
                                 page_wait_seconds
                             )
+
+                            stopped = False
+
+                        if scroll_during_wait:
+                            context.close()
+
+                        if stopped:
+
+                            self.logger.warning(
+                                f"Execution stopped "
+                                f"after request "
+                                f"{iteration}/"
+                                f"{total_requests}"
+                            )
+
+                            break
 
                     # ---------------------------------
                     # Request wait
@@ -546,6 +580,91 @@ class BrowserRunner:
                 browser.close()
 
         return results
+
+    def scroll_during_page_wait(
+        self,
+        page,
+        page_wait_seconds: float,
+        scroll_amount: float,
+        scroll_interval: float,
+        stop_event: threading.Event | None = None,
+    ) -> bool:
+        """Scroll gradually inside the existing
+        page wait window. The total elapsed time
+        stays bounded by page_wait_seconds: the
+        deadline is fixed up front and each wait
+        is capped to the time left.
+
+        Returns True when the stop event was set
+        during the wait, False otherwise. Scroll
+        errors are logged and never propagate:
+        the page wait itself always completes.
+        """
+
+        deadline = (
+            time.monotonic()
+            + page_wait_seconds
+        )
+
+        while True:
+
+            if (
+                stop_event
+                and stop_event.is_set()
+            ):
+                return True
+
+            remaining = (
+                deadline - time.monotonic()
+            )
+
+            if remaining <= 0:
+                return False
+
+            try:
+                page.mouse.wheel(
+                    0,
+                    scroll_amount,
+                )
+
+            except Exception as error:
+                # A page that cannot be scrolled
+                # (or is already closing) must not
+                # fail the request: log once, then
+                # wait out the remaining page wait
+                # without scrolling.
+                self.logger.warning(
+                    f"Scrolling failed → "
+                    f"{error} | continuing "
+                    f"page wait without scrolling"
+                )
+
+                if stop_event:
+                    return stop_event.wait(
+                        remaining
+                    )
+
+                time.sleep(remaining)
+
+                return False
+
+            # Interruptible pause between scrolls,
+            # never longer than the time left in
+            # the page wait window.
+            pause = min(
+                scroll_interval,
+                deadline - time.monotonic(),
+            )
+
+            if pause > 0:
+
+                if stop_event:
+
+                    if stop_event.wait(pause):
+                        return True
+
+                else:
+                    time.sleep(pause)
 
     def get_statistics(self):
         return RunStatistics.calculate(

@@ -227,6 +227,8 @@ class RequestRunnerGUI(ctk.CTk):
             ("Request wait min", "2"),
             ("Request wait max", "5"),
             ("Page timeout (sec)", "30"),
+            ("Scroll amount (px)", "500"),
+            ("Scroll interval (sec)", "1"),
         ]
 
         self.settings_entries = []
@@ -247,6 +249,14 @@ class RequestRunnerGUI(ctk.CTk):
             command=self._toggle_random_waits,
         )
         self.random_checkbox.select()
+
+        self.scroll_enabled = ctk.BooleanVar(value=False)
+        self.scroll_checkbox = ctk.CTkCheckBox(
+            frame,
+            text="Scroll during page wait",
+            variable=self.scroll_enabled,
+            command=self._layout_settings_fields,
+        )
 
         self.warp_enabled = ctk.BooleanVar(value=False)
         self.warp_checkbox = ctk.CTkCheckBox(
@@ -285,11 +295,22 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _layout_settings_fields(self):
         random_enabled = self.random_checkbox.get() == 1
+        scroll_enabled = self.scroll_enabled.get() == 1
 
+        # Base fields: requests, page wait,
+        # request wait, page timeout. Min/max
+        # wait fields (2, 4) only show with
+        # random enabled; scroll fields (6, 7)
+        # only show with scrolling enabled.
         visible_fields = [0, 1, 3, 5]
 
         if random_enabled:
-            visible_fields = [0, 1, 2, 3, 4, 5]
+            visible_fields += [2, 4]
+
+        if scroll_enabled:
+            visible_fields += [6, 7]
+
+        visible_fields.sort()
 
         labels = {
             0: "Requests",
@@ -298,6 +319,8 @@ class RequestRunnerGUI(ctk.CTk):
             3: "Request wait min" if random_enabled else "Request wait",
             4: "Request wait max",
             5: "Page timeout (sec)",
+            6: "Scroll amount (px)",
+            7: "Scroll interval (sec)",
         }
 
         for label_widget, entry in self.setting_fields:
@@ -322,6 +345,7 @@ class RequestRunnerGUI(ctk.CTk):
         controls_row = (len(visible_fields) // 2) * 2
 
         self.random_checkbox.grid_forget()
+        self.scroll_checkbox.grid_forget()
         self.warp_checkbox.grid_forget()
         self.warp_proxy_type_label.grid_forget()
         self.warp_proxy_type.grid_forget()
@@ -332,24 +356,28 @@ class RequestRunnerGUI(ctk.CTk):
             row=controls_row, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
-        self.warp_checkbox.grid(
+        self.scroll_checkbox.grid(
             row=controls_row + 1, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
+        self.warp_checkbox.grid(
+            row=controls_row + 2, column=0, columnspan=2,
+            padx=8, pady=(0, 10), sticky="w"
+        )
         self.warp_proxy_type_label.grid(
-            row=controls_row + 2, column=0,
+            row=controls_row + 3, column=0,
             padx=8, pady=(0, 4), sticky="w"
         )
         self.warp_proxy_port_label.grid(
-            row=controls_row + 2, column=1,
+            row=controls_row + 3, column=1,
             padx=8, pady=(0, 4), sticky="w"
         )
         self.warp_proxy_type.grid(
-            row=controls_row + 3, column=0,
+            row=controls_row + 4, column=0,
             padx=8, pady=(0, 10), sticky="ew"
         )
         self.warp_proxy_port.grid(
-            row=controls_row + 3, column=1,
+            row=controls_row + 4, column=1,
             padx=8, pady=(0, 10), sticky="ew"
         )
 
@@ -571,6 +599,19 @@ class RequestRunnerGUI(ctk.CTk):
             ) from exc
 
         random_wait = self.random_checkbox.get() == 1
+        scroll_enabled = self.scroll_enabled.get() == 1
+
+        scroll_amount = 500.0
+        scroll_interval = 1.0
+
+        if scroll_enabled:
+            try:
+                scroll_amount = float(self.settings_entries[6].get().strip())
+                scroll_interval = float(self.settings_entries[7].get().strip())
+            except ValueError as exc:
+                raise ValueError(
+                    "Scroll amount and interval must be numeric."
+                ) from exc
 
         return RunConfig(
             total_requests=total_requests,
@@ -581,6 +622,9 @@ class RequestRunnerGUI(ctk.CTk):
             page_timeout_seconds=page_timeout,
             random_page_wait=random_wait,
             random_request_wait=random_wait,
+            scroll_enabled=scroll_enabled,
+            scroll_amount=scroll_amount,
+            scroll_interval=scroll_interval,
         )
 
     def _create_targets(self):
@@ -708,9 +752,37 @@ class RequestRunnerGUI(ctk.CTk):
                 ]
 
                 for entry, value, default in zip(
-                    self.settings_entries[1:],
+                    self.settings_entries[1:6],
                     wait_values,
                     defaults,
+                ):
+                    entry.delete(0, "end")
+                    entry.insert(
+                        0,
+                        str(
+                            value
+                            if value is not None
+                            else default
+                        ),
+                    )
+
+                scroll_values = [
+                    run_config.get(
+                        "scroll_amount"
+                    ),
+                    run_config.get(
+                        "scroll_interval"
+                    ),
+                ]
+
+                scroll_defaults = [
+                    "500", "1",
+                ]
+
+                for entry, value, default in zip(
+                    self.settings_entries[6:8],
+                    scroll_values,
+                    scroll_defaults,
                 ):
                     entry.delete(0, "end")
                     entry.insert(
@@ -733,6 +805,13 @@ class RequestRunnerGUI(ctk.CTk):
                     self.random_checkbox.select()
                 else:
                     self.random_checkbox.deselect()
+
+                if run_config.get(
+                    "scroll_enabled"
+                ):
+                    self.scroll_checkbox.select()
+                else:
+                    self.scroll_checkbox.deselect()
 
                 self._layout_settings_fields()
 

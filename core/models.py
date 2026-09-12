@@ -47,6 +47,10 @@ class RunConfig:
     random_page_wait: bool = True
     random_request_wait: bool = True
 
+    scroll_enabled: bool = False
+    scroll_amount: float = 500.0
+    scroll_interval: float = 1.0
+
     def __post_init__(self):
         if self.total_requests < 1:
             raise ValueError(
@@ -78,6 +82,18 @@ class RunConfig:
                 "page_timeout_seconds must be greater than zero."
             )
 
+        if self.scroll_enabled:
+
+            if self.scroll_amount <= 0:
+                raise ValueError(
+                    "scroll_amount must be greater than zero."
+                )
+
+            if self.scroll_interval <= 0:
+                raise ValueError(
+                    "scroll_interval must be greater than zero."
+                )
+
 
 @dataclass
 class InstanceConfig:
@@ -96,5 +112,9 @@ class InstanceConfig:
 
     random_page_wait: bool = True
     random_request_wait: bool = True
+
+    scroll_enabled: bool = False
+    scroll_amount: float = 500.0
+    scroll_interval: float = 1.0
 
     proxy: ProxyConfig | None = None

@@ -83,6 +83,9 @@ class SessionStore:
             "page_timeout_seconds": config.page_timeout_seconds,
             "random_page_wait": config.random_page_wait,
             "random_request_wait": config.random_request_wait,
+            "scroll_enabled": config.scroll_enabled,
+            "scroll_amount": config.scroll_amount,
+            "scroll_interval": config.scroll_interval,
         }
 
     @staticmethod
@@ -96,6 +99,9 @@ class SessionStore:
             page_timeout_seconds=data.get("page_timeout_seconds", 30.0),
             random_page_wait=data.get("random_page_wait", True),
             random_request_wait=data.get("random_request_wait", True),
+            scroll_enabled=data.get("scroll_enabled", False),
+            scroll_amount=data.get("scroll_amount", 500.0),
+            scroll_interval=data.get("scroll_interval", 1.0),
         )
 
     # ---------------------------------

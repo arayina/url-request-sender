@@ -86,6 +86,10 @@ class BrowserInstance:
                 random_page_wait=self.config.random_page_wait,
                 random_request_wait=self.config.random_request_wait,
 
+                scroll_enabled=self.config.scroll_enabled,
+                scroll_amount=self.config.scroll_amount,
+                scroll_interval=self.config.scroll_interval,
+
                 proxy=self.config.proxy,
                 stop_event=self.stop_event,
 

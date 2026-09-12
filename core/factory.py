@@ -32,6 +32,10 @@ class InstanceFactory:
             random_page_wait=run_config.random_page_wait,
             random_request_wait=run_config.random_request_wait,
 
+            scroll_enabled=run_config.scroll_enabled,
+            scroll_amount=run_config.scroll_amount,
+            scroll_interval=run_config.scroll_interval,
+
             proxy=target.proxy,
         )
 

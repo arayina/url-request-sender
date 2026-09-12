@@ -521,6 +521,16 @@ class InstanceManager:
                 random_request_wait=(
                     original_config.random_request_wait
                 ),
+
+                scroll_enabled=(
+                    original_config.scroll_enabled
+                ),
+                scroll_amount=(
+                    original_config.scroll_amount
+                ),
+                scroll_interval=(
+                    original_config.scroll_interval
+                ),
             )
 
             instance_target = _find_target(
