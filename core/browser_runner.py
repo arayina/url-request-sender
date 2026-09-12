@@ -255,9 +255,9 @@ class BrowserRunner:
                     page = context.new_page()
 
                     # Page wait duration for this
-                    # iteration, computed up front so
-                    # the page can be kept open for
-                    # scrolling inside the wait.
+                    # iteration, computed up front:
+                    # the page stays open for the
+                    # whole wait, scrolling or not.
                     page_wait_seconds = (
                         random.uniform(
                             page_wait_min,
@@ -270,7 +270,6 @@ class BrowserRunner:
                     scroll_during_wait = (
                         scroll_enabled
                         and page_wait_seconds > 0
-                        and iteration < total_requests
                     )
 
                     request_started_at = (
@@ -428,11 +427,12 @@ class BrowserRunner:
 
                     finally:
 
-                        if not scroll_during_wait:
-                            # Scrolling needs the
-                            # page open during the
-                            # page wait; otherwise
-                            # close it right away.
+                        if iteration == total_requests:
+                            # Last request: no page
+                            # wait follows, so close
+                            # the page now. Otherwise
+                            # it stays open through
+                            # the page wait below.
                             context.close()
 
                     # ---------------------------------
@@ -483,8 +483,10 @@ class BrowserRunner:
 
                             stopped = False
 
-                        if scroll_during_wait:
-                            context.close()
+                        # The page stayed open for
+                        # the whole wait; close it
+                        # before the request wait.
+                        context.close()
 
                         if stopped:
 
@@ -496,6 +498,12 @@ class BrowserRunner:
                             )
 
                             break
+
+                    else:
+
+                        # No page wait configured:
+                        # close the page right away.
+                        context.close()
 
                     # ---------------------------------
                     # Request wait

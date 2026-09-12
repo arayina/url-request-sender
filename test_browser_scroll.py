@@ -48,13 +48,16 @@ class FakePage:
 class FakeContext:
     def __init__(self, fail_wheel=False):
         self.page = FakePage(self, fail_wheel=fail_wheel)
+        self.created_at = time.perf_counter()
         self.closed = False
+        self.closed_at = None
 
     def new_page(self):
         return self.page
 
     def close(self):
         self.closed = True
+        self.closed_at = time.perf_counter()
 
 
 class FakeBrowser:
@@ -251,10 +254,34 @@ class ScrollDuringPageWaitTests(unittest.TestCase):
             [],
         )
 
-        # Contexts close immediately after
-        # each request, as before.
+        # Every context still closes through
+        # the existing lifecycle.
         for context in browser.contexts:
             self.assertTrue(context.closed)
+
+    def test_page_stays_open_through_page_wait_without_scroll(self):
+        """Regression: the page used to close
+        right after the request, before the
+        page wait; it must stay open for the
+        whole wait, scrolling or not."""
+
+        results, browser, _ = run_runner(
+            self.runner,
+            total_requests=2,
+            page_wait_min=1.0,
+            scroll_enabled=False,
+        )
+
+        self.assertEqual(len(results), 2)
+
+        first = browser.contexts[0]
+
+        self.assertTrue(first.closed)
+        self.assertGreaterEqual(
+            first.closed_at - first.created_at,
+            0.95,
+            "first page closed before the page wait elapsed",
+        )
 
     # ---------------------------------
     # 4. Random page wait bounds scrolling

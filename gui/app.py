@@ -586,19 +586,36 @@ class RequestRunnerGUI(ctk.CTk):
             target_row.index = index
 
     def _create_run_config(self):
+        random_wait = self.random_checkbox.get() == 1
+
         try:
             total_requests = int(self.settings_entries[0].get().strip())
             page_min = float(self.settings_entries[1].get().strip())
-            page_max = float(self.settings_entries[2].get().strip())
             request_min = float(self.settings_entries[3].get().strip())
-            request_max = float(self.settings_entries[4].get().strip())
             page_timeout = float(self.settings_entries[5].get().strip())
         except ValueError as exc:
             raise ValueError(
                 "Requests and wait values must be numeric."
             ) from exc
 
-        random_wait = self.random_checkbox.get() == 1
+        if random_wait:
+            try:
+                page_max = float(self.settings_entries[2].get().strip())
+                request_max = float(self.settings_entries[4].get().strip())
+            except ValueError as exc:
+                raise ValueError(
+                    "Requests and wait values must be numeric."
+                ) from exc
+
+        else:
+            # The max fields are hidden without
+            # Random and their values are unused:
+            # mirror the min values so stale
+            # hidden entries can never fail
+            # validation.
+            page_max = page_min
+            request_max = request_min
+
         scroll_enabled = self.scroll_enabled.get() == 1
 
         scroll_amount = 500.0
