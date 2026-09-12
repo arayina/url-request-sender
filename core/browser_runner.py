@@ -241,7 +241,7 @@ class BrowserRunner:
         )
 
         launch_options = {
-            "headless": False,
+            "headless": True,
         }
 
         if proxy is not None:
