@@ -134,8 +134,18 @@ class BrowserRunner:
 
         self.results = []
 
-    def find_local_chromium_executable(self) -> str | None:
-        search_locations = []
+    def find_local_chromium_executable(
+        self,
+        prefer_headless: bool = False,
+    ) -> str | None:
+        """Locate a local Chromium build. In
+        headed mode the full Chrome must win:
+        chrome-headless-shell has no UI, so a
+        "show browser" run launched with it
+        would open nothing."""
+
+        chrome_locations = []
+        headless_locations = []
 
         local_app_data = os.environ.get(
             "LOCALAPPDATA",
@@ -159,7 +169,7 @@ class BrowserRunner:
                     )
 
                     if os.path.exists(headless_path):
-                        search_locations.append(
+                        headless_locations.append(
                             headless_path
                         )
 
@@ -171,7 +181,7 @@ class BrowserRunner:
                     )
 
                     if os.path.exists(chrome_path):
-                        search_locations.append(
+                        chrome_locations.append(
                             chrome_path
                         )
 
@@ -182,15 +192,17 @@ class BrowserRunner:
         )
 
         if os.path.exists(project_chrome):
-            search_locations.append(
+            chrome_locations.append(
                 project_chrome
             )
 
-        return (
-            search_locations[0]
-            if search_locations
-            else None
+        ordered = (
+            headless_locations + chrome_locations
+            if prefer_headless
+            else chrome_locations + headless_locations
         )
+
+        return ordered[0] if ordered else None
 
     def install_browser(self):
         cmd = [
@@ -235,13 +247,16 @@ class BrowserRunner:
         self,
         playwright,
         proxy: ProxyConfig | None = None,
+        headless: bool = False,
     ):
         exec_path = (
-            self.find_local_chromium_executable()
+            self.find_local_chromium_executable(
+                prefer_headless=headless,
+            )
         )
 
         launch_options = {
-            "headless": True,
+            "headless": headless,
         }
 
         if proxy is not None:
@@ -302,6 +317,8 @@ class BrowserRunner:
         scroll_amount: float = 500.0,
         scroll_interval: float = 1.0,
 
+        show_browser: bool = True,
+
         proxy: ProxyConfig | None = None,
         stop_event: threading.Event | None = None,
 
@@ -324,6 +341,7 @@ class BrowserRunner:
             browser = self.launch_browser(
                 playwright,
                 proxy=proxy,
+                headless=not show_browser,
             )
 
             try:

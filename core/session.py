@@ -86,6 +86,7 @@ class SessionStore:
             "scroll_enabled": config.scroll_enabled,
             "scroll_amount": config.scroll_amount,
             "scroll_interval": config.scroll_interval,
+            "show_browser": config.show_browser,
         }
 
     @staticmethod
@@ -102,6 +103,7 @@ class SessionStore:
             scroll_enabled=data.get("scroll_enabled", False),
             scroll_amount=data.get("scroll_amount", 500.0),
             scroll_interval=data.get("scroll_interval", 1.0),
+            show_browser=data.get("show_browser", True),
         )
 
     # ---------------------------------

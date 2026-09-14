@@ -258,6 +258,16 @@ class RequestRunnerGUI(ctk.CTk):
             command=self._layout_settings_fields,
         )
 
+        # Ticked (default): every request opens a
+        # visible browser window. Unticked: the
+        # requests run in the background headless.
+        self.show_browser = ctk.BooleanVar(value=True)
+        self.show_browser_checkbox = ctk.CTkCheckBox(
+            frame,
+            text="Show browser window",
+            variable=self.show_browser,
+        )
+
         self.warp_enabled = ctk.BooleanVar(value=False)
         self.warp_checkbox = ctk.CTkCheckBox(
             frame,
@@ -346,6 +356,7 @@ class RequestRunnerGUI(ctk.CTk):
 
         self.random_checkbox.grid_forget()
         self.scroll_checkbox.grid_forget()
+        self.show_browser_checkbox.grid_forget()
         self.warp_checkbox.grid_forget()
         self.warp_proxy_type_label.grid_forget()
         self.warp_proxy_type.grid_forget()
@@ -360,24 +371,28 @@ class RequestRunnerGUI(ctk.CTk):
             row=controls_row + 1, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
-        self.warp_checkbox.grid(
+        self.show_browser_checkbox.grid(
             row=controls_row + 2, column=0, columnspan=2,
             padx=8, pady=(0, 10), sticky="w"
         )
+        self.warp_checkbox.grid(
+            row=controls_row + 3, column=0, columnspan=2,
+            padx=8, pady=(0, 10), sticky="w"
+        )
         self.warp_proxy_type_label.grid(
-            row=controls_row + 3, column=0,
+            row=controls_row + 4, column=0,
             padx=8, pady=(0, 4), sticky="w"
         )
         self.warp_proxy_port_label.grid(
-            row=controls_row + 3, column=1,
+            row=controls_row + 4, column=1,
             padx=8, pady=(0, 4), sticky="w"
         )
         self.warp_proxy_type.grid(
-            row=controls_row + 4, column=0,
+            row=controls_row + 5, column=0,
             padx=8, pady=(0, 10), sticky="ew"
         )
         self.warp_proxy_port.grid(
-            row=controls_row + 4, column=1,
+            row=controls_row + 5, column=1,
             padx=8, pady=(0, 10), sticky="ew"
         )
 
@@ -642,6 +657,7 @@ class RequestRunnerGUI(ctk.CTk):
             scroll_enabled=scroll_enabled,
             scroll_amount=scroll_amount,
             scroll_interval=scroll_interval,
+            show_browser=self.show_browser.get() == 1,
         )
 
     def _create_targets(self):
@@ -829,6 +845,16 @@ class RequestRunnerGUI(ctk.CTk):
                     self.scroll_checkbox.select()
                 else:
                     self.scroll_checkbox.deselect()
+
+                # Old sessions predate the toggle:
+                # default to the visible window, the
+                # behavior they were created with.
+                if run_config.get(
+                    "show_browser", True
+                ):
+                    self.show_browser_checkbox.select()
+                else:
+                    self.show_browser_checkbox.deselect()
 
                 self._layout_settings_fields()
 

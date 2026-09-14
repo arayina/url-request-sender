@@ -51,6 +51,11 @@ class RunConfig:
     scroll_amount: float = 500.0
     scroll_interval: float = 1.0
 
+    # Ticked: each request opens a visible
+    # browser window. Unticked: requests run
+    # in the background without any window.
+    show_browser: bool = True
+
     def __post_init__(self):
         if self.total_requests < 1:
             raise ValueError(
@@ -116,5 +121,7 @@ class InstanceConfig:
     scroll_enabled: bool = False
     scroll_amount: float = 500.0
     scroll_interval: float = 1.0
+
+    show_browser: bool = True
 
     proxy: ProxyConfig | None = None

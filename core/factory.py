@@ -36,6 +36,8 @@ class InstanceFactory:
             scroll_amount=run_config.scroll_amount,
             scroll_interval=run_config.scroll_interval,
 
+            show_browser=run_config.show_browser,
+
             proxy=target.proxy,
         )
 

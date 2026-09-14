@@ -90,6 +90,8 @@ class BrowserInstance:
                 scroll_amount=self.config.scroll_amount,
                 scroll_interval=self.config.scroll_interval,
 
+                show_browser=self.config.show_browser,
+
                 proxy=self.config.proxy,
                 stop_event=self.stop_event,
 

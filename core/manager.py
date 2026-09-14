@@ -531,6 +531,10 @@ class InstanceManager:
                 scroll_interval=(
                     original_config.scroll_interval
                 ),
+
+                show_browser=(
+                    original_config.show_browser
+                ),
             )
 
             instance_target = _find_target(
