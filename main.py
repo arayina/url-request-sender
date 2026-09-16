@@ -278,32 +278,32 @@ def show_statistics(
 
     print(
         f"Total: "
-        f"{statistics.total}"
+        f"{statistics['total']}"
     )
 
     print(
         f"Success: "
-        f"{statistics.success}"
+        f"{statistics['success']}"
     )
 
     print(
         f"Failed: "
-        f"{statistics.failed}"
+        f"{statistics['failed']}"
     )
 
     print(
         f"Success rate: "
-        f"{statistics.success_rate:.2f}%"
+        f"{statistics['success_rate']:.2f}%"
     )
 
     print(
         f"Total duration: "
-        f"{statistics.total_duration:.3f}s"
+        f"{statistics['total_duration']:.3f}s"
     )
 
     print(
         f"Average duration: "
-        f"{statistics.average_duration:.3f}s"
+        f"{statistics['average_duration']:.3f}s"
     )
 
 

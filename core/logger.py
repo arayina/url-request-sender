@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+import sys
 import threading
 
 
@@ -37,7 +38,7 @@ class Logger:
             f"{message}"
         )
 
-        print(line)
+        self._print_safely(line)
 
         with self.lock:
             with self.log_file.open(
@@ -45,6 +46,41 @@ class Logger:
                 encoding="utf-8",
             ) as file:
                 file.write(line + "\n")
+
+    @staticmethod
+    def _print_safely(line: str):
+        """Print to stdout without letting the
+        console encoding break a run.
+
+        Log messages carry non-ASCII characters
+        (the arrow in "started →"), and a
+        Windows stdout that is redirected to a
+        file or pipe falls back to a legacy
+        codepage such as cp1252, which cannot
+        represent them. An unencodable line is
+        downgraded rather than raised: the log
+        file below is always written in UTF-8
+        and keeps the original text.
+        """
+
+        try:
+            print(line)
+
+        except UnicodeEncodeError:
+            encoding = (
+                getattr(sys.stdout, "encoding", None)
+                or "utf-8"
+            )
+
+            print(
+                line.encode(
+                    encoding,
+                    errors="replace",
+                ).decode(
+                    encoding,
+                    errors="replace",
+                )
+            )
 
     def info(self, message: str):
         self._write(
@@ -70,36 +106,3 @@ class Logger:
                 "",
                 encoding="utf-8",
             )
-
-    def log_execution_completed(
-        self,
-        total_requests: int,
-    ):
-        self.info(
-            f"All {total_requests} requests "
-            f"completed successfully"
-        )
-
-        self.info(
-            f"Execution completed: "
-            f"{total_requests}/{total_requests} requests"
-        )
-
-    def log_execution_failed(
-        self,
-        executed: int,
-        total_requests: int,
-        successful: int,
-        failed: int,
-        remaining: int,
-    ):
-        self.error(
-            f"Execution stopped after "
-            f"{executed}/{total_requests} requests"
-        )
-
-        self.error(
-            f"Successful: {successful} | "
-            f"Failed: {failed} | "
-            f"Remaining: {remaining}"
-        )

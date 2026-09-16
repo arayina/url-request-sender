@@ -94,12 +94,17 @@ python main.py
 
 | Option                 | Description                                                    | Example                                      |
 | ---------------------- | -------------------------------------------------------------- | -------------------------------------------- |
-| **Target URL**         | Destination web address (auto-prefixes `https://` if omitted). | `[https://example.com](https://example.com)` |
-| **Stay Open For**      | Dwell time to keep the browser instance alive per request.     | `5` (Seconds/Minutes)                        |
-| **Total Requests (N)** | Number of consecutive requests/sessions to execute.            | `10`                                         |
-| **Page Timeout**       | Maximum time allowed for a page to reach DOM-ready state.       | `30` seconds                                 |
+| **Target URL**         | Destination web address (must start with `http://` or `https://`). | `[https://example.com](https://example.com)` |
+| **Requests**           | Number of consecutive requests/sessions to execute per target.  | `10`                                         |
+| **Page wait min/max**  | Dwell time to keep the page open after loading, before closing it. | `3` / `8` (seconds)                        |
+| **Request wait min/max** | Pause between one request finishing and the next starting.    | `2` / `5` (seconds)                          |
+| **Random**             | Picks a random duration between min and max for each wait.      | Unchecked = always use the min value         |
+| **Page timeout (sec)** | Maximum time allowed for a page to reach DOM-ready state.       | `30` seconds                                 |
+| **Scroll during page wait** | Ticks scrolling on; keeps the page open for the whole wait either way. | Unchecked = no scrolling       |
+| **Scroll amount (px)** | Distance scrolled per step.                                     | `500`                                        |
+| **Scroll interval (sec)** | Pause between scroll steps.                                  | `1`                                          |
+| **Show browser window** | Ticked (default): each request opens a visible window. Unticked: requests run headlessly in the background. | `Headless` |
 | **Use WARP local proxy** | Routes all targets through WARP's local SOCKS5 or HTTPS proxy. | `127.0.0.1:<your WARP port>`                 |
-| **Theme Switch**       | Toggles UI between Dark and Light mode.                        | `Dark Mode` / `Light Mode`                   |
 | **Stop Button**        | Halts the active request loop immediately.                     | —                                            |
 
 ---
