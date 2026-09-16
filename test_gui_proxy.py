@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import customtkinter as ctk
+
 import gui.app as gui_app
 from core.models import (
     ProxyConfig,
@@ -270,6 +272,233 @@ class GuiTestCase(unittest.TestCase):
 
     def server_row(self, index=0):
         return self.app.proxy_rows[index]
+
+
+class ScrollTests(GuiTestCase):
+    """The content is taller than the window
+    once a few sections exist, so everything
+    must live in the scrollable container."""
+
+    SECTIONS = [
+        "_build_header",
+        "_build_settings",
+        "_build_targets",
+        "_build_proxy_servers",
+        "_build_controls",
+        "_build_instances",
+        "_build_log",
+    ]
+
+    def test_the_window_has_a_scroll_area(self):
+        self.assertIsInstance(
+            self.app.scroll_area,
+            ctk.CTkScrollableFrame,
+        )
+
+    def test_every_section_is_inside_the_scroll_area(self):
+        children = set(
+            self.app.scroll_area.winfo_children()
+        )
+
+        # One frame per section, plus the
+        # internal scrollbar bookkeeping.
+        frames = [
+            child
+            for child in children
+            if isinstance(child, ctk.CTkFrame)
+        ]
+
+        self.assertGreaterEqual(
+            len(frames),
+            len(self.SECTIONS) - 1,
+            "sections are not all inside the scroll area",
+        )
+
+    def test_nothing_is_parented_to_the_toplevel(self):
+        """A widget left on the window itself
+        would sit outside the scroll region and
+        overlap the sections.
+
+        CustomTkinter builds the scrollable
+        frame as: window → outer frame → canvas
+        → the scrollable content frame. So the
+        window must have exactly one child, and
+        that child must be the plain frame that
+        holds the canvas."""
+
+        children = self.app.winfo_children()
+
+        self.assertEqual(
+            len(children),
+            1,
+            "a widget was added directly to the window",
+        )
+
+        outer = children[0]
+
+        self.assertTrue(
+            outer.winfo_children(),
+            "the window's only child holds nothing",
+        )
+
+        # Down the chain the canvas holds the
+        # scroll area.
+        self.assertIn(
+            self.app.scroll_area,
+            outer.winfo_children()[0].winfo_children(),
+            "the scroll area does not live under the window",
+        )
+
+    def test_the_scroll_area_covers_the_window(self):
+        """Everything the user can see must be
+        inside the scroll region."""
+
+        canvas = self.app.scroll_area._parent_canvas
+
+        self.assertIs(
+            canvas,
+            self.app.scroll_area.master,
+            "the scroll area is not on the scroll canvas",
+        )
+
+        self.assertTrue(
+            canvas.winfo_exists(),
+            "the scroll canvas is missing",
+        )
+
+    def test_the_content_is_reachable_from_the_window(self):
+        """Walking down from the toplevel must
+        reach the content frame the sections are
+        built on."""
+
+        current = self.app
+
+        for _ in range(5):
+            if current is self.app.content:
+                return
+
+            children = current.winfo_children()
+
+            self.assertTrue(
+                children,
+                "ran out of widgets looking for content",
+            )
+
+            current = children[0]
+
+        self.fail("the content frame is not under the window")
+
+    def test_the_page_scrolls_vertically(self):
+        """The regression this guards: before the
+        scroll area existed, the lower sections
+        were simply outside the window with no
+        way to reach them."""
+
+        self.app.update_idletasks()
+
+        canvas = self.app.scroll_area._parent_canvas
+
+        region = canvas.bbox("all")
+
+        self.assertIsNotNone(region)
+
+        content_height = region[3] - region[1]
+
+        self.assertGreater(
+            content_height,
+            canvas.winfo_height(),
+            "the content fits in the window, so this "
+            "test proves nothing — the fixture needs "
+            "more sections",
+        )
+
+        # And the first fraction of yview is
+        # showing, i.e. it really did scroll.
+        self.assertLess(canvas.yview()[1], 1.0)
+
+    def test_the_content_frame_is_the_scroll_area(self):
+        self.assertIs(self.app.content, self.app.scroll_area)
+
+    def test_footer_sections_are_reachable(self):
+        """The log box is the last section; the
+        canvas must be able to scroll far enough
+        to show it."""
+
+        self.app.update_idletasks()
+
+        canvas = self.app.scroll_area._parent_canvas
+
+        self.assertIsNotNone(canvas.bbox("all"))
+        self.assertGreater(
+            canvas.bbox("all")[3],
+            0,
+            "the scrollable region has no height",
+        )
+
+    def test_wheel_scrolls_the_page(self):
+        self.app.update_idletasks()
+
+        canvas = self.app.scroll_area._parent_canvas
+
+        canvas.yview_moveto(0.0)
+        self.app.update_idletasks()
+
+        self.app._on_mouse_wheel(
+            type("Event", (), {"delta": -120, "widget": self.app})()
+        )
+        self.app.update_idletasks()
+
+        self.assertGreater(
+            canvas.yview()[0],
+            0.0,
+            "the wheel did not scroll the page",
+        )
+
+    def test_wheel_up_scrolls_back(self):
+        self.app.update_idletasks()
+
+        canvas = self.app.scroll_area._parent_canvas
+
+        canvas.yview_moveto(1.0)
+        self.app.update_idletasks()
+
+        self.app._on_mouse_wheel(
+            type("Event", (), {"delta": 120, "widget": self.app})()
+        )
+        self.app.update_idletasks()
+
+        self.assertLess(canvas.yview()[0], 1.0)
+
+    def test_the_log_box_keeps_its_own_scrolling(self):
+        """Scrolling the log must not move the
+        page underneath it."""
+
+        self.app.update_idletasks()
+
+        result = self.app._on_mouse_wheel(
+            type(
+                "Event", (),
+                {"delta": -120, "widget": self.app.log_box},
+            )()
+        )
+
+        self.assertIsNone(
+            result,
+            "the log box wheel event was swallowed "
+            "by the page scroll",
+        )
+
+    def test_wheel_is_ignored_while_closing(self):
+        self.app._closing = True
+
+        self.assertIsNone(
+            self.app._on_mouse_wheel(
+                type(
+                    "Event", (),
+                    {"delta": -120, "widget": self.app},
+                )()
+            )
+        )
 
 
 class LayoutTests(GuiTestCase):

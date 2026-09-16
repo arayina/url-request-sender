@@ -648,7 +648,7 @@ class RequestRunnerGUI(ctk.CTk):
 
         self.title("URL Request Sender")
         self.geometry("1280x820")
-        self.minsize(1080, 700)
+        self.minsize(1080, 640)
 
         self.manager = None
         self.target_rows = []
@@ -669,8 +669,24 @@ class RequestRunnerGUI(ctk.CTk):
             on_change=self._on_proxy_change
         )
 
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_columnconfigure(1, weight=2)
+        # Everything lives inside a scrollable
+        # container. The sections stack up past
+        # the height of the window once a few VPS
+        # rows exist, and without this the lower
+        # ones are simply unreachable.
+        self.scroll_area = ctk.CTkScrollableFrame(
+            self, fg_color="transparent"
+        )
+        self.scroll_area.pack(
+            fill="both", expand=True, padx=0, pady=0
+        )
+
+        # The sections are built against this, not
+        # against the window itself.
+        self.content = self.scroll_area
+
+        self.content.grid_columnconfigure(0, weight=1)
+        self.content.grid_columnconfigure(1, weight=2)
 
         self._build_header()
         self._build_settings()
@@ -685,8 +701,77 @@ class RequestRunnerGUI(ctk.CTk):
 
         self._restore_session()
 
+        # The scroll region only settles once the
+        # widgets exist, so do this last.
+        self.after_idle(self._bind_mouse_wheel)
+
+    # ---------------------------------
+    # Scrolling
+    # ---------------------------------
+
+    def _bind_mouse_wheel(self):
+        """Scroll with the wheel anywhere in the
+        window.
+
+        CTkScrollableFrame only reacts while the
+        pointer is over the frame itself, which
+        for a full-window form means almost
+        never. Binding on the toplevel catches
+        the event wherever it happens, and
+        returning "break" stops it from being
+        handled twice — which would scroll at
+        double speed."""
+
+        self.bind_all(
+            "<MouseWheel>", self._on_mouse_wheel, add="+"
+        )
+
+        # X11 (Linux) reports wheel movement as
+        # button presses rather than a delta.
+        self.bind_all(
+            "<Button-4>", self._on_mouse_wheel_linux, add="+"
+        )
+        self.bind_all(
+            "<Button-5>", self._on_mouse_wheel_linux, add="+"
+        )
+
+    def _on_mouse_wheel(self, event):
+        if self._closing:
+            return
+
+        # A disabled entry has no use for the
+        # wheel, and the log box scrolls itself.
+        if self._wheel_goes_elsewhere(event.widget):
+            return
+
+        self.scroll_area._parent_canvas.yview_scroll(
+            -1 if event.delta > 0 else 1, "units"
+        )
+
+        return "break"
+
+    def _on_mouse_wheel_linux(self, event):
+        if self._closing:
+            return
+
+        if self._wheel_goes_elsewhere(event.widget):
+            return
+
+        self.scroll_area._parent_canvas.yview_scroll(
+            -1 if event.num == 4 else 1, "units"
+        )
+
+        return "break"
+
+    @staticmethod
+    def _wheel_goes_elsewhere(widget) -> bool:
+        """True when the wheel belongs to a widget
+        that scrolls on its own."""
+
+        return isinstance(widget, ctk.CTkTextbox)
+
     def _build_header(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(
             row=0, column=0, columnspan=2,
             padx=16, pady=(16, 8), sticky="ew"
@@ -705,7 +790,7 @@ class RequestRunnerGUI(ctk.CTk):
         ).grid(row=1, column=0, padx=14, pady=(0, 12), sticky="w")
 
     def _build_settings(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(row=1, column=0, padx=(16, 8), pady=8, sticky="nsew")
 
         for col in range(2):
@@ -893,7 +978,7 @@ class RequestRunnerGUI(ctk.CTk):
         self.warp_proxy_port.configure(state=state)
 
     def _build_targets(self):
-        outer = ctk.CTkFrame(self, corner_radius=10)
+        outer = ctk.CTkFrame(self.content, corner_radius=10)
         outer.grid(row=1, column=1, padx=(8, 16), pady=8, sticky="nsew")
         outer.grid_columnconfigure(0, weight=1)
 
@@ -921,7 +1006,7 @@ class RequestRunnerGUI(ctk.CTk):
         )
 
     def _build_proxy_servers(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(
             row=2, column=0, columnspan=2,
             padx=16, pady=8, sticky="ew"
@@ -975,7 +1060,7 @@ class RequestRunnerGUI(ctk.CTk):
         self.proxy_placeholder.pack(anchor="w", padx=4, pady=2)
 
     def _build_controls(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(row=3, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
 
         for col in range(3):
@@ -1009,7 +1094,7 @@ class RequestRunnerGUI(ctk.CTk):
         ).grid(row=0, column=2, padx=8, pady=10, sticky="ew")
 
     def _build_instances(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(row=4, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
         frame.grid_columnconfigure(0, weight=1)
 
@@ -1072,7 +1157,7 @@ class RequestRunnerGUI(ctk.CTk):
             self.instance_labels[name] = label
 
     def _build_log(self):
-        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame = ctk.CTkFrame(self.content, corner_radius=10)
         frame.grid(
             row=5, column=0, columnspan=2,
             padx=16, pady=(8, 16), sticky="ew"
