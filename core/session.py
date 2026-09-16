@@ -6,6 +6,7 @@ from pathlib import Path
 
 from core.models import (
     ProxyConfig,
+    ProxyServer,
     RunConfig,
     TargetConfig,
 )
@@ -72,6 +73,101 @@ class SessionStore:
             proxy=SessionStore.load_proxy(data.get("proxy")),
         )
 
+    # ---------------------------------
+    # Proxy servers (VPS pool)
+    # ---------------------------------
+
+    @staticmethod
+    def dump_proxy_server(
+        server: ProxyServer,
+    ) -> dict:
+        """Serialize a VPS definition.
+
+        The SSH password is deliberately NOT
+        written: the supported authentication is
+        a private key referenced by path, and a
+        password in a session file would be a
+        plaintext credential on disk.
+        """
+
+        return {
+            "name": server.name,
+            "host": server.host,
+            "ssh_port": server.ssh_port,
+            "username": server.username,
+            "local_socks_port": (
+                server.local_socks_port
+            ),
+            "private_key_path": (
+                server.private_key_path
+            ),
+            "enabled": server.enabled,
+        }
+
+    @staticmethod
+    def load_proxy_server(data: dict) -> ProxyServer:
+        """Rebuild a VPS definition. Missing
+        optional keys fall back to the model
+        defaults, so a session written by an
+        older build still loads."""
+
+        return ProxyServer(
+            name=data["name"],
+            host=data["host"],
+            ssh_port=data.get("ssh_port", 22),
+            username=data.get("username", "root"),
+            local_socks_port=data.get(
+                "local_socks_port", 10801
+            ),
+            private_key_path=data.get(
+                "private_key_path"
+            ),
+            enabled=data.get("enabled", True),
+        )
+
+    def load_proxy_servers(self) -> list[ProxyServer]:
+        """Load the VPS pool, skipping entries
+        that no longer validate rather than
+        refusing to start."""
+
+        state = self.load()
+
+        if state is None:
+            return []
+
+        servers = []
+
+        for entry in state.get("proxy_servers") or []:
+
+            try:
+                servers.append(
+                    self.load_proxy_server(entry)
+                )
+
+            except (KeyError, TypeError, ValueError):
+                continue
+
+        return servers
+
+    def save_proxy_servers(
+        self,
+        servers: list[ProxyServer],
+    ):
+        """Persist the VPS pool without touching
+        the run state stored alongside it."""
+
+        states = [
+            self.dump_proxy_server(server)
+            for server in servers
+        ]
+
+        with self.lock:
+            merged = self._merged_locked(
+                {"proxy_servers": states}
+            )
+
+            self._write_locked(merged)
+
     @staticmethod
     def dump_run_config(config: RunConfig) -> dict:
         return {
@@ -113,32 +209,68 @@ class SessionStore:
     def exists(self) -> bool:
         return self.path.exists()
 
-    def save(self, state: dict):
-        state = {
+    def _load_raw_locked(self) -> dict:
+        """Read the file as-is, with no version
+        filtering: used to preserve sections
+        this writer does not own."""
+
+        try:
+            with self.path.open(
+                "r",
+                encoding="utf-8",
+            ) as file:
+                data = json.load(file)
+
+        except (OSError, ValueError):
+            return {}
+
+        return data if isinstance(data, dict) else {}
+
+    def _merged_locked(self, updates: dict) -> dict:
+        """Layer updates over whatever is already
+        on disk.
+
+        The run checkpoints and the VPS pool are
+        written by different parts of the
+        application, and each must leave the
+        other's section alone: a checkpoint
+        taken mid-run cannot be allowed to drop
+        the configured proxy servers, and saving
+        the pool must not disturb resume state.
+        """
+
+        return {
+            **self._load_raw_locked(),
+            **updates,
             "version": SESSION_VERSION,
             "updated_at": datetime.now().isoformat(
                 timespec="seconds"
             ),
-            **state,
         }
 
+    def _write_locked(self, state: dict):
         payload = json.dumps(
             state,
             indent=2,
         )
 
-        with self.lock:
-            # Atomic write: a power cut mid-write
-            # leaves the previous snapshot intact.
-            with self.tmp_path.open(
-                "w",
-                encoding="utf-8",
-            ) as file:
-                file.write(payload)
+        # Atomic write: a power cut mid-write
+        # leaves the previous snapshot intact.
+        with self.tmp_path.open(
+            "w",
+            encoding="utf-8",
+        ) as file:
+            file.write(payload)
 
-            os.replace(
-                self.tmp_path,
-                self.path,
+        os.replace(
+            self.tmp_path,
+            self.path,
+        )
+
+    def save(self, state: dict):
+        with self.lock:
+            self._write_locked(
+                self._merged_locked(state)
             )
 
     def load(self) -> dict | None:

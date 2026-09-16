@@ -2,11 +2,23 @@ import re
 import threading
 
 import customtkinter as ctk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from pathlib import Path
 
 from core.manager import InstanceManager
-from core.models import ProxyConfig, RunConfig, TargetConfig
+from core.models import (
+    ProxyConfig,
+    ProxyServer,
+    RunConfig,
+    TargetConfig,
+)
+from core.proxy_manager import (
+    STATUS_CONNECTED,
+    STATUS_CONNECTING,
+    STATUS_DISCONNECTED,
+    STATUS_ERROR,
+    ProxyManager,
+)
 from core.session import SessionStore
 
 
@@ -27,15 +39,42 @@ STATUS_COLORS = {
     "idle": "#9E9E9E",
 }
 
+# Tunnel status colors and labels
+PROXY_STATUS_COLORS = {
+    STATUS_DISCONNECTED: "#9E9E9E",
+    STATUS_CONNECTING: "#4A9EDE",
+    STATUS_CONNECTED: "#7CB342",
+    STATUS_ERROR: "#E5484D",
+}
+
+PROXY_STATUS_LABELS = {
+    STATUS_DISCONNECTED: "Disconnected",
+    STATUS_CONNECTING: "Connecting",
+    STATUS_CONNECTED: "Connected",
+    STATUS_ERROR: "Error",
+}
+
+MANUAL_PROXY = "Manual"
+VPS_PROXY = "VPS Proxy"
+NO_VPS = "No VPS configured"
+
+# The first local SOCKS port offered to a new
+# server; each additional server takes the
+# next free one.
+DEFAULT_LOCAL_SOCKS_PORT = 10001
+
 LOG_LEVEL_PATTERN = re.compile(
     r"^\[.*?\] \[.*?\] (INFO|WARNING|ERROR): "
 )
 
 
 class TargetRow:
-    def __init__(self, parent, index, remove_callback):
+    def __init__(
+        self, parent, index, remove_callback, app=None
+    ):
         self.index = index
         self.remove_callback = remove_callback
+        self.app = app
 
         self.frame = ctk.CTkFrame(parent)
         self.frame.pack(fill="x", padx=8, pady=6)
@@ -72,6 +111,38 @@ class TargetRow:
         )
         self.remove_button.grid(row=0, column=5, padx=6, pady=6)
 
+        # Row 1: where this target's proxy comes
+        # from. The manual fields below are
+        # unchanged — the VPS option only changes
+        # which source supplies the ProxyConfig
+        # the browser receives.
+        ctk.CTkLabel(
+            self.frame, text="Proxy source", width=90
+        ).grid(row=1, column=0, padx=6, pady=6, sticky="w")
+
+        self.proxy_source = ctk.StringVar(value=MANUAL_PROXY)
+
+        self.proxy_source_control = ctk.CTkSegmentedButton(
+            self.frame,
+            values=[MANUAL_PROXY, VPS_PROXY],
+            variable=self.proxy_source,
+            command=self._on_source_change,
+        )
+        self.proxy_source_control.grid(
+            row=1, column=1, padx=6, pady=6, sticky="w"
+        )
+
+        self.vps_menu = ctk.CTkOptionMenu(
+            self.frame,
+            values=[NO_VPS],
+            state="disabled",
+        )
+        self.vps_menu.set(NO_VPS)
+
+        # Row 2: the manual proxy fields. They
+        # are built once here and laid out by
+        # _layout_proxy_fields, which shows either
+        # these or the VPS dropdown, never both.
         self.proxy_type = ctk.CTkOptionMenu(
             self.frame,
             values=["socks5", "http", "https"],
@@ -79,37 +150,35 @@ class TargetRow:
             state="disabled",
         )
         self.proxy_type.set("socks5")
-        self.proxy_type.grid(row=1, column=0, padx=6, pady=6)
 
         self.proxy_host = ctk.CTkEntry(
             self.frame, placeholder_text="127.0.0.1", state="disabled"
-        )
-        self.proxy_host.grid(
-            row=1, column=1, padx=6, pady=6, sticky="ew"
         )
 
         self.proxy_port = ctk.CTkEntry(
             self.frame, placeholder_text="10808", state="disabled", width=90
         )
-        self.proxy_port.grid(row=1, column=2, padx=6, pady=6)
 
         self.proxy_username = ctk.CTkEntry(
             self.frame, placeholder_text="Username", state="disabled"
-        )
-        self.proxy_username.grid(
-            row=1, column=3, padx=6, pady=6, sticky="ew"
         )
 
         self.proxy_password = ctk.CTkEntry(
             self.frame, placeholder_text="Password",
             state="disabled", show="*"
         )
-        self.proxy_password.grid(
-            row=1, column=4, padx=6, pady=6, sticky="ew"
-        )
 
-    def _toggle_proxy(self):
-        state = "normal" if self.proxy_enabled.get() else "disabled"
+        self._layout_proxy_fields()
+        self._toggle_proxy()
+
+    def _on_source_change(self, value=None):
+        self._layout_proxy_fields()
+        self._toggle_proxy()
+
+    def _layout_proxy_fields(self):
+        """Show the manual proxy fields or the
+        VPS dropdown, never both."""
+
         for widget in (
             self.proxy_type,
             self.proxy_host,
@@ -117,7 +186,85 @@ class TargetRow:
             self.proxy_username,
             self.proxy_password,
         ):
-            widget.configure(state=state)
+            widget.grid_forget()
+
+        self.vps_menu.grid_forget()
+
+        if self.proxy_source.get() == MANUAL_PROXY:
+            self.proxy_type.grid(row=2, column=0, padx=6, pady=6)
+            self.proxy_host.grid(
+                row=2, column=1, padx=6, pady=6, sticky="ew"
+            )
+            self.proxy_port.grid(row=2, column=2, padx=6, pady=6)
+            self.proxy_username.grid(
+                row=2, column=3, padx=6, pady=6, sticky="ew"
+            )
+            self.proxy_password.grid(
+                row=2, column=4, padx=6, pady=6, sticky="ew"
+            )
+            return
+
+        self.vps_menu.grid(
+            row=2, column=0, columnspan=5,
+            padx=6, pady=6, sticky="ew",
+        )
+
+    def set_vps_choices(self, names):
+        """Refresh the VPS dropdown, keeping the
+        current choice while it still exists."""
+
+        current = self.vps_menu.get()
+
+        if not names:
+            self.vps_menu.configure(values=[NO_VPS])
+            self.vps_menu.set(NO_VPS)
+            return
+
+        self.vps_menu.configure(values=list(names))
+
+        if current not in names:
+            self.vps_menu.set(names[0])
+
+    def select_vps(self, name):
+        """Preselect a VPS and switch this row to
+        the VPS source (used when restoring)."""
+
+        self.set_vps_choices([name])
+
+        self.proxy_source.set(VPS_PROXY)
+        self.vps_menu.set(name)
+
+        self._layout_proxy_fields()
+        self._toggle_proxy()
+
+    def _toggle_proxy(self):
+        enabled = self.proxy_enabled.get()
+        manual = self.proxy_source.get() == MANUAL_PROXY
+
+        manual_state = (
+            "normal" if enabled and manual else "disabled"
+        )
+
+        for widget in (
+            self.proxy_type,
+            self.proxy_host,
+            self.proxy_port,
+            self.proxy_username,
+            self.proxy_password,
+        ):
+            widget.configure(state=manual_state)
+
+        self.proxy_source_control.configure(
+            state="normal" if enabled else "disabled"
+        )
+
+        self.vps_menu.configure(
+            state=(
+                "normal"
+                if enabled and not manual
+                else "disabled"
+            )
+        )
 
     def get_target(self):
         url = self.url_entry.get().strip()
@@ -132,6 +279,11 @@ class TargetRow:
 
         if not self.proxy_enabled.get():
             return TargetConfig(url=url)
+
+        if self.proxy_source.get() == VPS_PROXY:
+            return TargetConfig(
+                url=url, proxy=self._vps_proxy()
+            )
 
         host = self.proxy_host.get().strip()
         port_text = self.proxy_port.get().strip()
@@ -157,7 +309,333 @@ class TargetRow:
         )
         return TargetConfig(url=url, proxy=proxy)
 
+    def _vps_proxy(self) -> ProxyConfig:
+        """The proxy endpoint of the selected VPS.
+
+        The manager owns the tunnel; this only
+        asks it for the ordinary ProxyConfig the
+        browser would have received anyway."""
+
+        name = self.vps_menu.get()
+        manager = getattr(self.app, "proxy_manager", None)
+
+        if manager is None or name in ("", NO_VPS):
+            raise ValueError(
+                f"Target {self.index}: add a VPS proxy server "
+                f"and select it here."
+            )
+
+        try:
+            alive = manager.is_tunnel_alive(name)
+
+        except KeyError:
+            alive = False
+
+        if not alive:
+            raise ValueError(
+                f"Target {self.index}: VPS proxy '{name}' is not "
+                f"connected. Connect it in the Proxy Servers "
+                f"section first."
+            )
+
+        return manager.get_local_proxy(name)
+
     def destroy(self):
+        self.frame.destroy()
+
+
+class ProxyServerRow:
+    """One configured VPS: its SSH connection
+    details, the state of its SOCKS tunnel, and
+    the controls that drive it."""
+
+    FIELD_LABELS = [
+        ("Name", "VPS 1"),
+        ("Host / IP", "203.0.113.10"),
+        ("SSH Port", "22"),
+        ("Username", "root"),
+        ("Private Key (optional)", r"C:\Users\me\.ssh\id_ed25519"),
+        ("Local SOCKS Port", "10001"),
+    ]
+
+    def __init__(self, parent, app, server=None):
+        self.app = app
+        self.busy = False
+        self.destroyed = False
+
+        self.frame = ctk.CTkFrame(parent)
+        self.frame.pack(fill="x", pady=6)
+
+        for col in range(len(self.FIELD_LABELS)):
+            self.frame.grid_columnconfigure(col, weight=1)
+
+        self.entries = []
+
+        for col, (label, placeholder) in enumerate(
+            self.FIELD_LABELS
+        ):
+            ctk.CTkLabel(self.frame, text=label).grid(
+                row=0, column=col,
+                padx=6, pady=(8, 2), sticky="w"
+            )
+
+            entry = ctk.CTkEntry(
+                self.frame, placeholder_text=placeholder
+            )
+            entry.grid(
+                row=1, column=col,
+                padx=6, pady=(0, 6), sticky="ew"
+            )
+
+            self.entries.append(entry)
+
+        (
+            self.name_entry,
+            self.host_entry,
+            self.ssh_port_entry,
+            self.username_entry,
+            self.key_entry,
+            self.port_entry,
+        ) = self.entries
+
+        # A file picker for the key path: typing a
+        # Windows path by hand is error-prone.
+        self.browse_button = ctk.CTkButton(
+            self.frame,
+            text="...",
+            width=30,
+            height=20,
+            command=self._browse_key,
+        )
+        self.browse_button.grid(
+            row=0, column=4, padx=6, pady=(8, 2), sticky="e"
+        )
+
+        for entry, value in zip(
+            self.entries, self._default_values(server)
+        ):
+            entry.insert(0, value)
+
+        self.status_label = ctk.CTkLabel(
+            self.frame,
+            text="Status: Disconnected",
+            text_color=PROXY_STATUS_COLORS[
+                STATUS_DISCONNECTED
+            ],
+        )
+        self.status_label.grid(
+            row=2, column=0, columnspan=2,
+            padx=6, pady=(0, 8), sticky="w"
+        )
+
+        self.ip_label = ctk.CTkLabel(
+            self.frame, text="Public IP: —"
+        )
+        self.ip_label.grid(
+            row=2, column=2, columnspan=2,
+            padx=6, pady=(0, 8), sticky="w"
+        )
+
+        buttons = ctk.CTkFrame(
+            self.frame, fg_color="transparent"
+        )
+        buttons.grid(
+            row=2, column=4, columnspan=2,
+            padx=6, pady=(0, 8), sticky="e"
+        )
+
+        self.connect_button = ctk.CTkButton(
+            buttons,
+            text="Connect",
+            width=85,
+            command=lambda: app.connect_proxy_server(self),
+        )
+        self.connect_button.grid(
+            row=0, column=0, padx=(0, 4)
+        )
+
+        self.disconnect_button = ctk.CTkButton(
+            buttons,
+            text="Disconnect",
+            width=95,
+            fg_color="#C53030",
+            hover_color="#9B2C2C",
+            command=lambda: app.disconnect_proxy_server(self),
+        )
+        self.disconnect_button.grid(
+            row=0, column=1, padx=(0, 4)
+        )
+
+        self.test_button = ctk.CTkButton(
+            buttons,
+            text="Test",
+            width=70,
+            command=lambda: app.test_proxy_server(self),
+        )
+        self.test_button.grid(
+            row=0, column=2, padx=(0, 4)
+        )
+
+        self.remove_button = ctk.CTkButton(
+            buttons,
+            text="Remove",
+            width=85,
+            fg_color="#4A4A4A",
+            hover_color="#5A5A5A",
+            command=lambda: app.remove_proxy_server(self),
+        )
+        self.remove_button.grid(row=0, column=3)
+
+        # Holds a test result or a failure reason;
+        # hidden while there is nothing to say.
+        self.detail_label = ctk.CTkLabel(
+            self.frame,
+            text="",
+            justify="left",
+            wraplength=1150,
+        )
+
+    def _default_values(self, server):
+        if server is not None:
+            return [
+                server.name,
+                server.host,
+                str(server.ssh_port),
+                server.username,
+                server.private_key_path or "",
+                str(server.local_socks_port),
+            ]
+
+        return [
+            self.app.next_proxy_name(),
+            "",
+            "22",
+            "root",
+            "",
+            str(self.app.next_local_port()),
+        ]
+
+    def _browse_key(self):
+        path = filedialog.askopenfilename(
+            parent=self.frame,
+            title="Select an SSH private key",
+        )
+
+        if not path:
+            return
+
+        self.key_entry.delete(0, "end")
+        self.key_entry.insert(0, path)
+
+    def get_server(self) -> ProxyServer:
+        """Build the model for this row.
+
+        The SSH password is never collected here:
+        the supported authentication is a private
+        key referenced by path."""
+
+        try:
+            ssh_port = int(
+                self.ssh_port_entry.get().strip()
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "SSH port must be an integer."
+            ) from exc
+
+        try:
+            local_port = int(
+                self.port_entry.get().strip()
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "Local SOCKS port must be an integer."
+            ) from exc
+
+        return ProxyServer(
+            name=self.name_entry.get().strip(),
+            host=self.host_entry.get().strip(),
+            ssh_port=ssh_port,
+            username=self.username_entry.get().strip(),
+            local_socks_port=local_port,
+            private_key_path=(
+                self.key_entry.get().strip() or None
+            ),
+        )
+
+    def is_configured(self) -> bool:
+        """A row without a host is still being
+        filled in and is not a server yet."""
+
+        return bool(self.host_entry.get().strip())
+
+    def set_busy(self, busy: bool):
+        if self.destroyed:
+            return
+
+        self.busy = busy
+
+        state = "disabled" if busy else "normal"
+
+        for button in (
+            self.connect_button,
+            self.disconnect_button,
+            self.test_button,
+            self.remove_button,
+        ):
+            button.configure(state=state)
+
+    def apply_status(self, snapshot: dict):
+        if self.destroyed:
+            return
+
+        status = snapshot.get(
+            "status", STATUS_DISCONNECTED
+        )
+
+        self.status_label.configure(
+            text=(
+                "Status: "
+                + PROXY_STATUS_LABELS.get(status, status)
+            ),
+            text_color=PROXY_STATUS_COLORS.get(
+                status, PROXY_STATUS_COLORS[STATUS_DISCONNECTED]
+            ),
+        )
+
+        public_ip = snapshot.get("public_ip")
+
+        self.ip_label.configure(
+            text=f"Public IP: {public_ip or '—'}"
+        )
+
+        error = snapshot.get("error")
+
+        if error:
+            self.show_detail(error, error=True)
+
+    def show_detail(self, message: str, error=False):
+        if self.destroyed:
+            return
+
+        self.detail_label.configure(
+            text=message,
+            text_color="#E5484D" if error else "#9E9E9E",
+        )
+        self.detail_label.grid(
+            row=3, column=0, columnspan=6,
+            padx=6, pady=(0, 8), sticky="w"
+        )
+
+    def clear_detail(self):
+        if self.destroyed:
+            return
+
+        self.detail_label.configure(text="")
+        self.detail_label.grid_forget()
+
+    def destroy(self):
+        self.destroyed = True
         self.frame.destroy()
 
 
@@ -174,10 +652,22 @@ class RequestRunnerGUI(ctk.CTk):
 
         self.manager = None
         self.target_rows = []
+        self.proxy_rows = []
         self.running = False
         self.monitor_job = None
+        self._closing = False
 
         self.session_store = SessionStore()
+
+        # One manager owns every SSH tunnel. It is
+        # created before the Proxy Servers section
+        # so that section always has something to
+        # talk to, and it reports changes back
+        # through on_change so the rows can redraw
+        # while a tunnel comes up.
+        self.proxy_manager = ProxyManager(
+            on_change=self._on_proxy_change
+        )
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=2)
@@ -185,6 +675,7 @@ class RequestRunnerGUI(ctk.CTk):
         self._build_header()
         self._build_settings()
         self._build_targets()
+        self._build_proxy_servers()
         self._build_controls()
         self._build_instances()
         self._build_log()
@@ -429,9 +920,63 @@ class RequestRunnerGUI(ctk.CTk):
             row=1, column=0, padx=8, pady=(0, 8), sticky="ew"
         )
 
+    def _build_proxy_servers(self):
+        frame = ctk.CTkFrame(self, corner_radius=10)
+        frame.grid(
+            row=2, column=0, columnspan=2,
+            padx=16, pady=8, sticky="ew"
+        )
+        frame.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(frame, fg_color="transparent")
+        header.grid(
+            row=0, column=0, padx=12, pady=(10, 6), sticky="ew"
+        )
+        header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            header,
+            text="Proxy Servers (SSH SOCKS5)",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+
+        ctk.CTkLabel(
+            header,
+            text=(
+                "Each VPS gets its own tunnel on "
+                "127.0.0.1; nothing is exposed on the "
+                "server."
+            ),
+        ).grid(row=1, column=0, sticky="w")
+
+        self.add_server_button = ctk.CTkButton(
+            header,
+            text="+ Add Server",
+            width=110,
+            command=self.add_proxy_server,
+        )
+        self.add_server_button.grid(
+            row=0, column=1, rowspan=2,
+            padx=(8, 0), sticky="e"
+        )
+
+        self.proxy_servers_container = ctk.CTkFrame(
+            frame, fg_color="transparent"
+        )
+        self.proxy_servers_container.grid(
+            row=1, column=0, padx=12, pady=(0, 10), sticky="ew"
+        )
+
+        self.proxy_placeholder = ctk.CTkLabel(
+            self.proxy_servers_container,
+            text="No VPS proxy servers configured.",
+            text_color=STATUS_COLORS["idle"],
+        )
+        self.proxy_placeholder.pack(anchor="w", padx=4, pady=2)
+
     def _build_controls(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=2, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
+        frame.grid(row=3, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
 
         for col in range(3):
             frame.grid_columnconfigure(col, weight=1)
@@ -465,7 +1010,7 @@ class RequestRunnerGUI(ctk.CTk):
 
     def _build_instances(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
-        frame.grid(row=3, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
+        frame.grid(row=4, column=0, columnspan=2, padx=16, pady=8, sticky="ew")
         frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -529,7 +1074,7 @@ class RequestRunnerGUI(ctk.CTk):
     def _build_log(self):
         frame = ctk.CTkFrame(self, corner_radius=10)
         frame.grid(
-            row=4, column=0, columnspan=2,
+            row=5, column=0, columnspan=2,
             padx=16, pady=(8, 16), sticky="ew"
         )
         frame.grid_columnconfigure(0, weight=1)
@@ -580,8 +1125,11 @@ class RequestRunnerGUI(ctk.CTk):
             self.targets_container,
             len(self.target_rows) + 1,
             self.remove_target,
+            app=self,
         )
         self.target_rows.append(row)
+
+        self.refresh_proxy_choices()
 
     def remove_target(self, row):
         if self.running:
@@ -599,6 +1147,414 @@ class RequestRunnerGUI(ctk.CTk):
 
         for index, target_row in enumerate(self.target_rows, start=1):
             target_row.index = index
+
+    # ---------------------------------
+    # VPS proxy servers
+    # ---------------------------------
+
+    def next_proxy_name(self) -> str:
+        used = {
+            row.name_entry.get().strip()
+            for row in self.proxy_rows
+        }
+
+        index = 1
+
+        while f"VPS {index}" in used:
+            index += 1
+
+        return f"VPS {index}"
+
+    def next_local_port(self) -> int:
+        """The lowest local SOCKS port no other
+        row claims: two tunnels cannot share one
+        port, and the model rejects collisions."""
+
+        used = set()
+
+        for row in self.proxy_rows:
+            try:
+                used.add(int(row.port_entry.get().strip()))
+            except ValueError:
+                continue
+
+        port = DEFAULT_LOCAL_SOCKS_PORT
+
+        while port in used:
+            port += 1
+
+        return port
+
+    def add_proxy_server(self):
+        row = ProxyServerRow(
+            self.proxy_servers_container, self
+        )
+        self.proxy_rows.append(row)
+
+        self.proxy_placeholder.pack_forget()
+
+        self.log(
+            "Added a VPS proxy row: fill in the host, "
+            "then press Connect."
+        )
+
+    def _registered_servers(self) -> list[ProxyServer]:
+        """The rows that describe a usable server.
+
+        A row with no host is still being filled
+        in, so it is left out rather than
+        rejected."""
+
+        servers = []
+
+        for row in self.proxy_rows:
+            if row.destroyed or not row.is_configured():
+                continue
+
+            servers.append(row.get_server())
+
+        return servers
+
+    def _sync_proxy_servers(self) -> list[ProxyServer]:
+        """Push the rows into the manager.
+
+        The manager compares each entry with what
+        it already has, so an edited row restarts
+        its tunnel and a removed row has its
+        tunnel stopped."""
+
+        servers = self._registered_servers()
+
+        self.proxy_manager.set_servers(servers)
+
+        self.refresh_proxy_choices()
+
+        return servers
+
+    def refresh_proxy_choices(self):
+        """Keep every target's VPS dropdown in
+        step with the configured servers."""
+
+        names = [
+            server.name
+            for server in self.proxy_manager.list_servers()
+        ]
+
+        for row in self.target_rows:
+            row.set_vps_choices(names)
+
+    def _run_proxy_action(self, row, action, label):
+        """Run a tunnel operation off the main
+        thread.
+
+        Connecting waits for ssh, and ssh can
+        take seconds; the window must stay
+        responsive throughout."""
+
+        if row.busy:
+            return
+
+        row.set_busy(True)
+
+        def worker():
+            try:
+                action()
+
+            except Exception as error:
+                # The message is built here and
+                # passed as a default argument: the
+                # name `error` is cleared when the
+                # except block ends, so a lambda that
+                # read it later would raise
+                # NameError instead of reporting.
+                message = f"{label} failed: {error}"
+
+                self.log(message)
+
+                self.after(
+                    0,
+                    lambda message=message: row.show_detail(
+                        message, error=True
+                    ),
+                )
+
+            finally:
+                self.after(0, row.set_busy, False)
+
+        threading.Thread(
+            target=worker, daemon=True
+        ).start()
+
+    def _tunnel_error(self, name: str) -> str | None:
+        """Whatever reason the manager recorded
+        for a tunnel, if any."""
+
+        try:
+            return self.proxy_manager.get_status(name).get(
+                "error"
+            )
+
+        except (KeyError, AttributeError):
+            return None
+
+    def connect_proxy_server(self, row):
+        def action():
+            self._sync_proxy_servers()
+
+            name = row.name_entry.get().strip()
+
+            self.log(f"Connecting VPS proxy '{name}'...")
+
+            if self.proxy_manager.start_tunnel(name):
+                self.log(f"VPS proxy '{name}' connected.")
+                self.after(0, row.clear_detail)
+                return
+
+            self.log(f"VPS proxy '{name}' failed to connect.")
+
+            # The manager reports why (missing key,
+            # refused connection, closed port); show
+            # that rather than a bare failure.
+            reason = self._tunnel_error(name)
+
+            message = f"Connect failed for '{name}'."
+
+            if reason:
+                message = f"{message} {reason}"
+
+            self.after(
+                0,
+                lambda message=message: row.show_detail(
+                    message, error=True
+                ),
+            )
+
+        self._run_proxy_action(row, action, "Connect")
+
+    def disconnect_proxy_server(self, row):
+        def action():
+            name = row.name_entry.get().strip()
+
+            self.log(f"Disconnecting VPS proxy '{name}'...")
+
+            try:
+                self.proxy_manager.stop_tunnel(name)
+
+            except KeyError:
+                # Never connected, so there is no
+                # tunnel to stop.
+                pass
+
+            self.log(f"VPS proxy '{name}' disconnected.")
+
+        self._run_proxy_action(row, action, "Disconnect")
+
+    def test_proxy_server(self, row):
+        """Check the public IP this VPS presents,
+        through its local SOCKS endpoint."""
+
+        def action():
+            self._sync_proxy_servers()
+
+            name = row.name_entry.get().strip()
+
+            proxy = self.proxy_manager.get_local_proxy(name)
+
+            public_ip = self.proxy_manager.check_public_ip(
+                name
+            )
+
+            message = (
+                f"Local proxy: {proxy.host}:{proxy.port}"
+                f" / Public IP: {public_ip}"
+            )
+
+            self.log(f"VPS proxy '{name}': {message}")
+
+            self.after(0, lambda: row.show_detail(message))
+
+        self._run_proxy_action(row, action, "Test")
+
+    def remove_proxy_server(self, row):
+        if row.busy:
+            return
+
+        name = row.name_entry.get().strip() or "this server"
+
+        confirmed = messagebox.askyesno(
+            "Remove proxy server",
+            f"Remove '{name}' and stop its tunnel?",
+        )
+
+        if not confirmed:
+            return
+
+        row.set_busy(True)
+
+        def worker():
+            try:
+                self.proxy_manager.remove_server(name)
+
+            except KeyError:
+                # The row was never registered.
+                pass
+
+            except Exception as error:
+                self.log(
+                    f"Could not remove '{name}': {error}"
+                )
+
+            self.after(0, self._drop_proxy_row, row)
+
+        threading.Thread(
+            target=worker, daemon=True
+        ).start()
+
+    def _drop_proxy_row(self, row):
+        if row in self.proxy_rows:
+            self.proxy_rows.remove(row)
+
+        row.destroy()
+
+        if not self.proxy_rows:
+            self.proxy_placeholder.pack(
+                anchor="w", padx=4, pady=2
+            )
+
+        self.refresh_proxy_choices()
+        self._save_proxy_servers()
+
+        self.log("VPS proxy removed.")
+
+    def _on_proxy_change(self, name: str):
+        """Called by the manager, from whichever
+        worker thread changed a tunnel."""
+
+        if self._closing:
+            return
+
+        try:
+            self.after(0, self._refresh_proxy_rows)
+
+        except Exception:
+            # The window is going away; a redraw
+            # is neither possible nor needed.
+            pass
+
+    def _refresh_proxy_rows(self):
+        for row in self.proxy_rows:
+            if row.destroyed:
+                continue
+
+            name = row.name_entry.get().strip()
+
+            try:
+                snapshot = self.proxy_manager.get_status(
+                    name
+                )
+
+            except KeyError:
+                # Not registered yet.
+                continue
+
+            row.apply_status(snapshot)
+
+    def _save_proxy_servers(self):
+        """Persist the pool.
+
+        `enabled` records whether the tunnel
+        should be brought back up at the next
+        launch: connecting a server enables it,
+        disconnecting opts it out."""
+
+        servers = []
+
+        for row in self.proxy_rows:
+            if row.destroyed or not row.is_configured():
+                continue
+
+            try:
+                server = row.get_server()
+
+            except ValueError:
+                continue
+
+            try:
+                snapshot = self.proxy_manager.get_status(
+                    server.name
+                )
+                server.enabled = bool(
+                    snapshot.get("desired_up")
+                )
+
+            except KeyError:
+                pass
+
+            servers.append(server)
+
+        try:
+            self.session_store.save_proxy_servers(servers)
+
+        except Exception as error:
+            self.log(f"Could not save proxy servers: {error}")
+
+    def _load_proxy_servers(self):
+        """Restore the pool and bring back the
+        tunnels that were connected when the
+        application last closed."""
+
+        servers = self.session_store.load_proxy_servers()
+
+        if not servers:
+            return
+
+        for server in servers:
+            row = ProxyServerRow(
+                self.proxy_servers_container, self, server
+            )
+            self.proxy_rows.append(row)
+
+        self.proxy_placeholder.pack_forget()
+
+        try:
+            self._sync_proxy_servers()
+
+        except ValueError as error:
+            # A hand-edited session can hold two
+            # servers on one port; the pool is
+            # still usable, so say so and carry on.
+            self.log(f"Proxy server configuration: {error}")
+
+        self._auto_connect_servers(servers)
+
+    def _auto_connect_servers(self, servers):
+        names = [
+            server.name
+            for server in servers
+            if server.enabled
+        ]
+
+        if not names:
+            return
+
+        self.log(
+            f"Reconnecting {len(names)} VPS proxy "
+            f"server(s)..."
+        )
+
+        def worker():
+            for name in names:
+                try:
+                    self.proxy_manager.start_tunnel(name)
+
+                except Exception as error:
+                    self.log(
+                        f"Could not connect '{name}': {error}"
+                    )
+
+        threading.Thread(
+            target=worker, daemon=True
+        ).start()
 
     def _create_run_config(self):
         random_wait = self.random_checkbox.get() == 1
@@ -688,6 +1644,12 @@ class RequestRunnerGUI(ctk.CTk):
         resume an interrupted run."""
 
         state = self.session_store.load()
+
+        # The VPS pool is independent of the run,
+        # so restore it first: the target rows
+        # restored below need the configured
+        # servers to offer in their dropdowns.
+        self._load_proxy_servers()
 
         if state is None:
             return
@@ -915,6 +1877,18 @@ class RequestRunnerGUI(ctk.CTk):
         if proxy:
             row.proxy_enabled.set(True)
 
+            vps_name = self._vps_for_proxy(proxy)
+
+            if vps_name is not None:
+                row.select_vps(vps_name)
+                return
+
+            # Enable the fields before filling
+            # them: a disabled entry silently
+            # ignores insert(), which is how the
+            # restored proxy used to go missing.
+            row._toggle_proxy()
+
             row.proxy_type.set(
                 proxy.get(
                     "type", "socks5"
@@ -954,6 +1928,32 @@ class RequestRunnerGUI(ctk.CTk):
                 )
 
             row._toggle_proxy()
+
+    def _vps_for_proxy(self, proxy: dict) -> str | None:
+        """A VPS-backed target is persisted as the
+        ordinary SOCKS endpoint the browser used.
+        Recognise it again by that local port, so
+        a restored run keeps using the same server
+        instead of silently turning it into a
+        manual proxy."""
+
+        if proxy.get("type") != "socks5":
+            return None
+
+        if proxy.get("host") != "127.0.0.1":
+            return None
+
+        try:
+            port = int(proxy.get("port"))
+
+        except (TypeError, ValueError):
+            return None
+
+        for server in self.proxy_manager.list_servers():
+            if server.local_socks_port == port:
+                return server.name
+
+        return None
 
     def _resume_session(self, state: dict):
         """Rebuild the interrupted run and
@@ -1128,7 +2128,14 @@ class RequestRunnerGUI(ctk.CTk):
             self.manager.stop_all()
             self.after(0, lambda: self.log("Stop request completed."))
         except Exception as error:
-            self.after(0, lambda: self.log(f"Stop error: {error}"))
+            # Bound here, not read from the closure:
+            # `error` is cleared when the except
+            # block ends.
+            message = f"Stop error: {error}"
+
+            self.after(
+                0, lambda message=message: self.log(message)
+            )
 
     def _schedule_monitor(self):
         if self.monitor_job is not None:
@@ -1268,6 +2275,9 @@ class RequestRunnerGUI(ctk.CTk):
         self.log_box.configure(state="disabled")
 
     def log(self, message):
+        if self._closing:
+            return
+
         self.after(0, self._append_log, message)
 
     def _append_log(self, message):
@@ -1279,11 +2289,35 @@ class RequestRunnerGUI(ctk.CTk):
         self.log_box.configure(state="disabled")
 
     def _on_close(self):
+        """Shutdown order matters.
+
+        Request instances stop first, then the
+        pool is persisted — which records which
+        tunnels should come back at the next
+        launch — and only then are the tunnels
+        themselves stopped. Doing it the other
+        way round would clear that intent, and
+        leaving it any later would orphan
+        ssh.exe processes."""
+
+        self._closing = True
+
         if self.manager:
             try:
                 self.manager.shutdown()
             except Exception:
                 pass
+
+        try:
+            self._save_proxy_servers()
+        except Exception:
+            pass
+
+        try:
+            self.proxy_manager.shutdown()
+        except Exception:
+            pass
+
         self.destroy()
 
 
