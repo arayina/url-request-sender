@@ -57,6 +57,7 @@ PROXY_STATUS_LABELS = {
 MANUAL_PROXY = "Manual"
 VPS_PROXY = "VPS Proxy"
 NO_VPS = "No VPS configured"
+ALL_LOGS = "All logs"
 
 # The first local SOCKS port offered to a new
 # server; each additional server takes the
@@ -656,6 +657,9 @@ class RequestRunnerGUI(ctk.CTk):
         self.running = False
         self.monitor_job = None
         self._closing = False
+        self.log_filter = ctk.StringVar(value=ALL_LOGS)
+        self._log_filter_options = []
+        self._log_filter_instances = {}
 
         self.session_store = SessionStore()
 
@@ -1170,11 +1174,23 @@ class RequestRunnerGUI(ctk.CTk):
             font=ctk.CTkFont(size=16, weight="bold"),
         ).grid(row=0, column=0, padx=12, pady=(10, 6), sticky="w")
 
+        self.log_filter_menu = ctk.CTkOptionMenu(
+            frame,
+            values=[ALL_LOGS],
+            variable=self.log_filter,
+            command=self._on_log_filter_changed,
+            width=300,
+        )
+        self.log_filter_menu.grid(
+            row=0, column=1, padx=12, pady=(10, 6), sticky="e"
+        )
+
         self.log_box = ctk.CTkTextbox(
             frame, height=180, state="disabled", wrap="word"
         )
         self.log_box.grid(
-            row=1, column=0, padx=12, pady=(0, 12), sticky="ew"
+            row=1, column=0, columnspan=2,
+            padx=12, pady=(0, 12), sticky="ew"
         )
 
         # Color tags for log lines
@@ -1204,6 +1220,11 @@ class RequestRunnerGUI(ctk.CTk):
             return "success"
 
         return None
+
+    def _on_log_filter_changed(self, _selection=None):
+        """Redraw immediately when the user chooses a URL log."""
+
+        self.refresh_logs()
 
     def add_target(self):
         row = TargetRow(
@@ -2084,6 +2105,8 @@ class RequestRunnerGUI(ctk.CTk):
             self.session_store.clear()
             return
 
+        self._update_log_filter_options()
+
         self.running = True
         self.start_button.configure(
             state="disabled"
@@ -2179,6 +2202,8 @@ class RequestRunnerGUI(ctk.CTk):
             row.remove_button.configure(state="disabled")
 
         # Start each GUI run with clean per-instance log files.
+        self._update_log_filter_options()
+
         for instance in instances:
             try:
                 instance.runner.logger.clear()
@@ -2312,9 +2337,19 @@ class RequestRunnerGUI(ctk.CTk):
         if not self.manager:
             return
 
+        self._update_log_filter_options()
         all_logs = []
+        selected_instance = self._log_filter_instances.get(
+            self.log_filter.get()
+        )
 
         for instance in self.manager.list_instances():
+            if (
+                selected_instance is not None
+                and instance.config.name != selected_instance
+            ):
+                continue
+
             log_file = (
                 Path("logs")
                 / f"{instance.config.name}.log"
@@ -2329,17 +2364,19 @@ class RequestRunnerGUI(ctk.CTk):
                 ).strip()
 
                 if content:
-                    all_logs.append(
-                        f"===== {log_file.name} ====="
-                    )
+                    if selected_instance is None:
+                        all_logs.append(
+                            f"===== {log_file.name} ====="
+                        )
                     all_logs.extend(
                         content.splitlines()
                     )
 
             except OSError as error:
-                all_logs.append(
-                    f"===== {log_file.name} ====="
-                )
+                if selected_instance is None:
+                    all_logs.append(
+                        f"===== {log_file.name} ====="
+                    )
                 all_logs.append(
                     f"Error reading log: {error}"
                 )
@@ -2354,6 +2391,30 @@ class RequestRunnerGUI(ctk.CTk):
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
 
+    def _update_log_filter_options(self):
+        """Keep the log selector aligned with the active instances."""
+
+        instances = self.manager.list_instances() if self.manager else []
+        options = [ALL_LOGS]
+        names = {}
+
+        for instance in instances:
+            label = (
+                f"{instance.config.name} | "
+                f"{instance.config.url}"
+            )
+            options.append(label)
+            names[label] = instance.config.name
+
+        self._log_filter_instances = names
+
+        if options != self._log_filter_options:
+            self.log_filter_menu.configure(values=options)
+            self._log_filter_options = options
+
+        if self.log_filter.get() not in options:
+            self.log_filter.set(ALL_LOGS)
+
     def clear_log(self):
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
@@ -2366,6 +2427,11 @@ class RequestRunnerGUI(ctk.CTk):
         self.after(0, self._append_log, message)
 
     def _append_log(self, message):
+        # App-wide messages (for example, "All instances started")
+        # have no single URL, so keep them in the aggregate view only.
+        if self.log_filter.get() != ALL_LOGS:
+            return
+
         self.log_box.configure(state="normal")
         self.log_box.insert(
             "end", message + "\n", self._tag_for_line(message)
