@@ -12,6 +12,7 @@ from playwright.sync_api import (
 )
 
 from core.logger import Logger
+from core.ip_check import extract_ip
 from core.models import ProxyConfig
 from core.statistics import RunStatistics
 
@@ -124,6 +125,12 @@ SCROLL_SCRIPT = """(dy) => {
 # human-paced scroll interval to catch the
 # moment content appears.
 SCROLL_RETRY_SECONDS = 0.25
+
+# This page returns only the public address seen by
+# the caller.  It is opened in the same browser and
+# with the same launch-level proxy as target pages,
+# so the value is the actual egress IP for a run.
+PUBLIC_IP_CHECK_URL = "https://api.ipify.org"
 
 
 class BrowserRunner:
@@ -345,6 +352,7 @@ class BrowserRunner:
             )
 
             try:
+                public_ip_logged = False
 
                 # ---------------------------------
                 # Requests
@@ -373,14 +381,22 @@ class BrowserRunner:
 
                         break
 
+                    context = browser.new_context()
+                    page = context.new_page()
+
+                    if not public_ip_logged:
+                        self._log_public_ip(
+                            page,
+                            page_timeout_seconds,
+                            proxy,
+                        )
+                        public_ip_logged = True
+
                     self.logger.info(
                         f"Request "
                         f"{iteration}/{total_requests} "
                         f"started → {url}"
                     )
-
-                    context = browser.new_context()
-                    page = context.new_page()
 
                     # Page wait duration for this
                     # iteration, computed up front:
@@ -716,6 +732,59 @@ class BrowserRunner:
                 browser.close()
 
         return results
+
+    def _log_public_ip(
+        self,
+        page,
+        page_timeout_seconds: float,
+        proxy: ProxyConfig | None,
+    ):
+        """Log the egress address used by this browser run.
+
+        The check uses the same browser page that will load the
+        first target, so its proxy route is identical without
+        creating another browser context. Failures are non-fatal:
+        an unreachable IP service must not prevent target requests
+        from running.
+        """
+
+        try:
+            response = page.goto(
+                PUBLIC_IP_CHECK_URL,
+                timeout=int(page_timeout_seconds * 1000),
+                wait_until="domcontentloaded",
+            )
+
+            if response is None or response.status >= 400:
+                status = response.status if response else "no response"
+                raise RuntimeError(
+                    f"IP service returned {status}"
+                )
+
+            public_ip = extract_ip(page.content())
+
+            if not public_ip:
+                raise RuntimeError(
+                    "IP service did not return an IP address"
+                )
+
+            route = "direct connection"
+
+            if proxy:
+                route = (
+                    f"proxy={proxy.type}://"
+                    f"{proxy.host}:{proxy.port}"
+                )
+
+            self.logger.info(
+                f"Public egress IP → {public_ip} | {route}"
+            )
+
+        except Exception as error:
+            self.logger.warning(
+                "Could not determine public egress IP "
+                f"→ {error} | continuing requests"
+            )
 
     def scroll_during_page_wait(
         self,
