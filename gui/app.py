@@ -4,7 +4,7 @@ import threading
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 from pathlib import Path
-
+import tkinter as tk
 from core.manager import InstanceManager
 from core.models import (
     ProxyConfig,
@@ -72,7 +72,145 @@ LOG_LEVEL_PATTERN = re.compile(
     r"^\[.*?\] \[.*?\] (INFO|WARNING|ERROR): "
 )
 
+def enable_entry_clipboard(entry):
+    """Enable reliable clipboard shortcuts and a context menu for CTkEntry."""
 
+    # CTkEntry wraps a real tkinter Entry internally.
+    text_entry = entry._entry
+
+    def copy():
+        try:
+            selection = text_entry.selection_get()
+        except tk.TclError:
+            return
+
+        text_entry.clipboard_clear()
+        text_entry.clipboard_append(selection)
+
+    def cut():
+        try:
+            selection = text_entry.selection_get()
+        except tk.TclError:
+            return
+
+        text_entry.clipboard_clear()
+        text_entry.clipboard_append(selection)
+
+        try:
+            text_entry.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+
+    def paste():
+        try:
+            text = text_entry.clipboard_get()
+        except tk.TclError:
+            return
+
+        try:
+            text_entry.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+
+        text_entry.insert("insert", text)
+
+    def select_all():
+        text_entry.select_range(0, "end")
+        text_entry.icursor("end")
+
+    # -------------------------------------------------
+    # Keyboard shortcuts
+    # -------------------------------------------------
+
+    def handle_ctrl_key(event):
+        # Windows/Tk key state:
+        # 0x0004 = Control key is pressed
+
+        if not (event.state & 0x0004):
+            return
+
+        # V = 86 -> Paste
+        if event.keycode == 86:
+            paste()
+            return "break"
+
+        # C = 67 -> Copy
+        if event.keycode == 67:
+            copy()
+            return "break"
+
+        # X = 88 -> Cut
+        if event.keycode == 88:
+            cut()
+            return "break"
+
+        # A = 65 -> Select All
+        if event.keycode == 65:
+            select_all()
+            return "break"
+
+    text_entry.bind(
+        "<KeyPress>",
+        handle_ctrl_key,
+        add="+"
+    )
+
+    # Shift + Insert -> Paste
+    def handle_shift_insert(event):
+        paste()
+        return "break"
+
+    text_entry.bind(
+        "<Shift-Insert>",
+        handle_shift_insert,
+        add="+"
+    )
+
+    # -------------------------------------------------
+    # Right-click context menu
+    # -------------------------------------------------
+
+    menu = tk.Menu(
+        entry,
+        tearoff=0
+    )
+
+    menu.add_command(
+        label="Cut",
+        command=cut
+    )
+
+    menu.add_command(
+        label="Copy",
+        command=copy
+    )
+
+    menu.add_command(
+        label="Paste",
+        command=paste
+    )
+
+    menu.add_separator()
+
+    menu.add_command(
+        label="Select All",
+        command=select_all
+    )
+
+    def show_menu(event):
+        try:
+            menu.tk_popup(
+                event.x_root,
+                event.y_root
+            )
+        finally:
+            menu.grab_release()
+
+    text_entry.bind(
+        "<Button-3>",
+        show_menu,
+        add="+"
+    )
 class TargetRow:
     def __init__(
         self, parent, index, remove_callback, app=None
@@ -106,6 +244,9 @@ class TargetRow:
             placeholder_text="https://example.com",
             placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
+        
+        enable_entry_clipboard(self.url_entry)
+        
         self.url_entry.grid(
             row=0, column=2, columnspan=2,
             padx=6, pady=6, sticky="ew"
