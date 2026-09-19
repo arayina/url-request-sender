@@ -50,13 +50,23 @@ class InstanceFactory:
     ) -> list[BrowserInstance]:
 
         instances = []
+        names = set()
 
         for index, target in enumerate(
             targets,
             start=1,
         ):
+            name = target.name or f"instance-{index}"
+
+            if name in names:
+                raise ValueError(
+                    f"Instance name '{name}' is used more than once."
+                )
+
+            names.add(name)
+
             instance = InstanceFactory.create(
-                name=f"instance-{index}",
+                name=name,
                 target=target,
                 run_config=run_config,
             )

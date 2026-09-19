@@ -59,6 +59,10 @@ VPS_PROXY = "VPS Proxy"
 NO_VPS = "No VPS configured"
 ALL_LOGS = "All logs"
 
+# Explicit colours keep empty-field hints visible before focus/hover in
+# both built-in appearance modes.
+PLACEHOLDER_TEXT_COLOR = ("#667085", "#AAB4C5")
+
 # The first local SOCKS port offered to a new
 # server; each additional server takes the
 # next free one.
@@ -80,18 +84,30 @@ class TargetRow:
         self.frame = ctk.CTkFrame(parent)
         self.frame.pack(fill="x", padx=8, pady=6)
 
-        self.frame.grid_columnconfigure(1, weight=1)
+        self.frame.grid_columnconfigure(2, weight=1)
         self.frame.grid_columnconfigure(4, weight=1)
 
         ctk.CTkLabel(
             self.frame, text=f"Target {index}", width=70
         ).grid(row=0, column=0, padx=6, pady=6)
 
+        self.name_entry = ctk.CTkEntry(
+            self.frame,
+            placeholder_text="Instance name (optional)",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
+            width=190,
+        )
+        self.name_entry.grid(
+            row=0, column=1, padx=6, pady=6, sticky="ew"
+        )
+
         self.url_entry = ctk.CTkEntry(
-            self.frame, placeholder_text="https://example.com"
+            self.frame,
+            placeholder_text="https://example.com",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
         self.url_entry.grid(
-            row=0, column=1, columnspan=3,
+            row=0, column=2, columnspan=2,
             padx=6, pady=6, sticky="ew"
         )
 
@@ -153,20 +169,24 @@ class TargetRow:
         self.proxy_type.set("socks5")
 
         self.proxy_host = ctk.CTkEntry(
-            self.frame, placeholder_text="127.0.0.1", state="disabled"
+            self.frame, placeholder_text="127.0.0.1", state="disabled",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
 
         self.proxy_port = ctk.CTkEntry(
-            self.frame, placeholder_text="10808", state="disabled", width=90
+            self.frame, placeholder_text="10808", state="disabled", width=90,
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
 
         self.proxy_username = ctk.CTkEntry(
-            self.frame, placeholder_text="Username", state="disabled"
+            self.frame, placeholder_text="Username", state="disabled",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
 
         self.proxy_password = ctk.CTkEntry(
             self.frame, placeholder_text="Password",
-            state="disabled", show="*"
+            state="disabled", show="*",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
         )
 
         self._layout_proxy_fields()
@@ -279,11 +299,15 @@ class TargetRow:
             )
 
         if not self.proxy_enabled.get():
-            return TargetConfig(url=url)
+            return TargetConfig(
+                url=url, name=self._instance_name()
+            )
 
         if self.proxy_source.get() == VPS_PROXY:
             return TargetConfig(
-                url=url, proxy=self._vps_proxy()
+                url=url,
+                proxy=self._vps_proxy(),
+                name=self._instance_name(),
             )
 
         host = self.proxy_host.get().strip()
@@ -308,7 +332,14 @@ class TargetRow:
             username=self.proxy_username.get().strip() or None,
             password=self.proxy_password.get().strip() or None,
         )
-        return TargetConfig(url=url, proxy=proxy)
+        return TargetConfig(
+            url=url,
+            proxy=proxy,
+            name=self._instance_name(),
+        )
+
+    def _instance_name(self) -> str | None:
+        return self.name_entry.get().strip() or None
 
     def _vps_proxy(self) -> ProxyConfig:
         """The proxy endpoint of the selected VPS.
@@ -381,7 +412,9 @@ class ProxyServerRow:
             )
 
             entry = ctk.CTkEntry(
-                self.frame, placeholder_text=placeholder
+                self.frame,
+                placeholder_text=placeholder,
+                placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
             )
             entry.grid(
                 row=1, column=col,
@@ -875,6 +908,7 @@ class RequestRunnerGUI(ctk.CTk):
         self.warp_proxy_port = ctk.CTkEntry(
             frame,
             placeholder_text="Port configured in WARP",
+            placeholder_text_color=PLACEHOLDER_TEXT_COLOR,
             state="disabled",
         )
 
@@ -1978,6 +2012,12 @@ class RequestRunnerGUI(ctk.CTk):
             row.url_entry.delete(0, "end")
             row.url_entry.insert(0, url)
 
+        name = target.get("name", "")
+
+        if name:
+            row.name_entry.delete(0, "end")
+            row.name_entry.insert(0, name)
+
         proxy = target.get("proxy")
 
         if proxy:
@@ -2158,7 +2198,11 @@ class RequestRunnerGUI(ctk.CTk):
                     )
 
                 targets = [
-                    TargetConfig(url=target.url, proxy=warp_proxy)
+                    TargetConfig(
+                        url=target.url,
+                        proxy=warp_proxy,
+                        name=target.name,
+                    )
                     for target in targets
                 ]
 

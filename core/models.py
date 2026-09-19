@@ -152,6 +152,27 @@ def validate_unique_local_ports(
 class TargetConfig:
     url: str
     proxy: ProxyConfig | None = None
+    name: str | None = None
+
+    def __post_init__(self):
+        if self.name is None:
+            return
+
+        self.name = self.name.strip() or None
+
+        if self.name is None:
+            return
+
+        invalid = '\\/:*?"<>|'
+
+        if (
+            self.name in (".", "..")
+            or any(char in self.name for char in invalid)
+        ):
+            raise ValueError(
+                "Instance name cannot contain "
+                "\\ / : * ? \" < > or |."
+            )
 
 
 @dataclass

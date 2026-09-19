@@ -64,6 +64,7 @@ class SessionStore:
         return {
             "url": target.url,
             "proxy": SessionStore.dump_proxy(target.proxy),
+            "name": target.name,
         }
 
     @staticmethod
@@ -71,6 +72,7 @@ class SessionStore:
         return TargetConfig(
             url=data["url"],
             proxy=SessionStore.load_proxy(data.get("proxy")),
+            name=data.get("name"),
         )
 
     # ---------------------------------
