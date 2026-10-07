@@ -21,7 +21,7 @@ A modern, desktop-based GUI tool built with **Python**, **CustomTkinter**, and *
 
 ## Prerequisites
 
-- **Python 3.8+**
+- **Python 3.10+**
 - Windows, macOS, or Linux
 
 ---
@@ -37,6 +37,10 @@ cd headless-request-runner
 ```
 
 ### 2. Set Up a Virtual Environment (Recommended)
+
+**Windows (automated setup):**
+
+Double-click `setup_windows.bat` from the project folder. It creates `.venv`, installs the Python packages and Playwright Chromium, then opens a command prompt with the virtual environment activated. Python 3.10 or newer must already be installed and available on `PATH`.
 
 **Windows (PowerShell):**
 
@@ -79,6 +83,13 @@ playwright install chromium
 ```
 
 _(Alternatively, run the app directly and click **"Reinstall Browser"** in the UI to fetch binaries automatically)._
+
+The Windows setup script and the app's automatic browser installer allow up to two minutes per download connection. If the download still times out, verify that the server can reach `cdn.playwright.dev` (and that any required firewall or outbound proxy permits it), then retry:
+
+```powershell
+$env:PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT = "120000"
+python -m playwright install chromium
+```
 
 ---
 
